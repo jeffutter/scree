@@ -15,6 +15,7 @@ use super::error::WebError;
 use super::state::blocking;
 use super::view::layout::{self, PageCtx, Route};
 use crate::error::{Error, Result};
+use crate::ticket::ScopeFilter;
 
 /// The live view the test page follows.
 pub const LIVE_VIEW: &str = "/test/page";
@@ -44,6 +45,7 @@ async fn page(State(state): State<AppState>) -> Response {
     let ctx = PageCtx {
         route: Route::List,
         role: state.identity.role.as_str(),
+        scope: &ScopeFilter::All,
         banner: None,
     };
     let body = html! {

@@ -134,7 +134,7 @@ Datastar evaluates `data-*` expressions with `new Function`, which the CSP allow
 
 Every page is rendered through `view::layout::page` (`src/web/view/layout.rs`): skip link, top bar with the nav, the open-Decisions banner, `<main>`, the help overlay and a footer. Shared empty, error and stale fragments live in `view/components.rs`.
 
-- **Nav**: List, Board, Decisions, Ledger, Graph. A screen that is not built renders a disabled `<span aria-disabled="true">`, not a link; the ticket that builds a screen flips its arm in `Route::built`. The current screen has `aria-current="page"`.
+- **Nav**: List, Board, Decisions, Ledger, Graph. A screen that is not built renders a disabled `<span aria-disabled="true">`, not a link; the ticket that builds a screen flips its arm in `Route::built`. The current screen has `aria-current="page"`. Nav links keep the page's scope (`?p=&w=`, ADR 0004) and no other parameter, so switching screens stays on the same Project, Worktree or No Project; with all Projects they are bare. The ticket detail takes no scope, so its nav links are unscoped.
 - **Theme**: follows the system setting through `tokens.css` (`prefers-color-scheme`); there is no toggle.
 - **Banner**: "N open Decisions block M Tickets", a link to `/decisions`. Shown on every page except the Decisions route (`show_banner`), and hidden when no Decision is open. M counts distinct Tickets, so a Ticket behind two Decisions counts once. It shows counts only, never Decision text.
 - **Help overlay**: `?` opens it, `Esc` closes it; keys are ignored while typing and with Ctrl, Alt or Meta held. It lists exactly the rows of `components::KEYS`. Each screen ticket that defines a key adds its row there with a test.

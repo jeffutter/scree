@@ -7,7 +7,8 @@ use std::sync::OnceLock;
 use maud::{DOCTYPE, Markup, html};
 
 use super::components;
-use crate::web::assets;
+use crate::ticket::ScopeFilter;
+use crate::web::{assets, scope};
 
 /// The five screens of the nav, in nav order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -35,6 +36,17 @@ impl Route {
             Route::Decisions => "/decisions",
             Route::Ledger => "/ledger",
             Route::Graph => "/graph",
+        }
+    }
+
+    /// The link to this screen that stays on `scope` (ADR 0004). Only the
+    /// scope is carried; a screen's own filters are not.
+    pub fn href(self, scope: &ScopeFilter) -> String {
+        let query = scope::query(scope);
+        if query.is_empty() {
+            self.path().into()
+        } else {
+            format!("{}?{query}", self.path())
         }
     }
 
@@ -74,6 +86,8 @@ pub fn set_network_open() {
 pub struct PageCtx<'a> {
     pub route: Route,
     pub role: &'a str,
+    /// The scope of the page, which the nav links keep.
+    pub scope: &'a ScopeFilter,
     /// `(open Decisions, blocked Tickets)`; `None` when none are open.
     pub banner: Option<(usize, usize)>,
 }
@@ -106,9 +120,9 @@ pub fn page(ctx: &PageCtx, title: &str, body: Markup) -> Markup {
                                 span class="nav-item nav-disabled" aria-disabled="true"
                                     title="Not built yet" { (r.label()) }
                             } @else if r == ctx.route {
-                                a class="nav-item" href=(r.path()) aria-current="page" { (r.label()) }
+                                a class="nav-item" href=(r.href(ctx.scope)) aria-current="page" { (r.label()) }
                             } @else {
-                                a class="nav-item" href=(r.path()) { (r.label()) }
+                                a class="nav-item" href=(r.href(ctx.scope)) { (r.label()) }
                             }
                         }
                     }
@@ -141,6 +155,7 @@ mod tests {
         let ctx = PageCtx {
             route,
             role: "human",
+            scope: &ScopeFilter::All,
             banner,
         };
         page(&ctx, "T", html! { p { "x" } }).into_string()
@@ -151,6 +166,47 @@ mod tests {
         assert!(render(Route::List, Some((1, 1))).contains("class=\"banner\""));
         assert!(!render(Route::Decisions, Some((1, 1))).contains("class=\"banner\""));
         assert!(!render(Route::List, None).contains("class=\"banner\""));
+    }
+
+    #[test]
+    fn nav_links_keep_the_scope() {
+        let worktree = |path: Option<&str>| ScopeFilter::Worktree {
+            key: "MA".into(),
+            path: path.map(Into::into),
+        };
+        let project = |key: &str| ScopeFilter::Project { key: key.into() };
+        // The query as maud writes it into the attribute.
+        let cases = [
+            (ScopeFilter::All, ""),
+            (project("LOCAL"), "?p="),
+            (project("MA"), "?p=MA"),
+            (worktree(None), "?p=MA&amp;w=%40root"),
+            (worktree(Some("/w/a b&c")), "?p=MA&amp;w=%2Fw%2Fa+b%26c"),
+        ];
+        for (scope, query) in cases {
+            for current in Route::ALL {
+                let ctx = PageCtx {
+                    route: current,
+                    role: "human",
+                    scope: &scope,
+                    banner: None,
+                };
+                let html = page(&ctx, "T", html! {}).into_string();
+                for r in Route::ALL {
+                    let marker = if r == current {
+                        " aria-current=\"page\""
+                    } else {
+                        ""
+                    };
+                    let link = format!(
+                        "<a class=\"nav-item\" href=\"{}{query}\"{marker}>{}</a>",
+                        r.path(),
+                        r.label()
+                    );
+                    assert!(html.contains(&link), "{link} not in {html}");
+                }
+            }
+        }
     }
 
     #[test]

@@ -634,6 +634,42 @@ fn nav_links_every_screen_and_marks_the_current_one() {
 }
 
 #[test]
+fn nav_links_keep_the_scope_of_every_screen() {
+    let e = Env::new();
+    let (_, wt) = scope_setup(&e);
+    let w = e.spawn_web(&[], &[]);
+    let wt = enc(wt.to_str().unwrap());
+    // (the query asked for, the query every nav link carries)
+    let cases = [
+        (String::new(), String::new()),
+        ("?p=@all".into(), String::new()),
+        ("?p=".into(), "?p=".into()),
+        ("?p=MA".into(), "?p=MA".into()),
+        ("?p=MA&w=@all".into(), "?p=MA".into()),
+        ("?p=MA&w=@root".into(), "?p=MA&amp;w=%40root".into()),
+        (format!("?p=MA&w={wt}"), format!("?p=MA&amp;w={wt}")),
+        // A screen's own filters stay behind.
+        ("?p=MA&limit=5".into(), "?p=MA".into()),
+    ];
+    let screens = ["/", "/board", "/decisions", "/ledger", "/graph"];
+    for (asked, kept) in &cases {
+        for screen in screens {
+            let url = format!("{screen}{asked}");
+            let r = w.get(&url);
+            assert_eq!(r.status, 200, "{url}: {}", r.body);
+            let hrefs: Vec<&str> = r
+                .body
+                .split("<a class=\"nav-item\" href=\"")
+                .skip(1)
+                .map(|s| s.split('"').next().unwrap())
+                .collect();
+            let expected: Vec<String> = screens.iter().map(|s| format!("{s}{kept}")).collect();
+            assert_eq!(hrefs, expected, "{url}");
+        }
+    }
+}
+
+#[test]
 fn help_overlay_lists_exactly_the_defined_keys() {
     let e = Env::new();
     let w = e.spawn_web(&[], &[]);

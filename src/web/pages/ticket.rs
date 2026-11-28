@@ -16,7 +16,7 @@ use crate::cli::Status;
 use crate::error::{Error, Result};
 use crate::identity::Role;
 use crate::model::{Blocked, Blocker, Comment, Criterion, TicketDetail};
-use crate::ticket::{self, Move, SiblingRef};
+use crate::ticket::{self, Move, ScopeFilter, SiblingRef};
 use crate::web::AppState;
 use crate::web::error::{LoggedExt, unreadable};
 use crate::web::state::blocking;
@@ -950,6 +950,7 @@ pub async fn show(State(state): State<AppState>, Path(id): Path<String>) -> Resp
     let ctx = PageCtx {
         route: Route::List,
         role,
+        scope: &ScopeFilter::All,
         banner,
     };
     (status, Html(layout::page(&ctx, &title, body).into_string()))

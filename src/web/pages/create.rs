@@ -173,6 +173,7 @@ pub async fn new_page(State(state): State<AppState>, Scoped(scope): Scoped) -> R
     let ctx = PageCtx {
         route: Route::List,
         role,
+        scope: &scope.filter,
         banner,
     };
     (

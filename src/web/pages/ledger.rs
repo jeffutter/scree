@@ -313,6 +313,7 @@ pub async fn index(
     };
     let db = state.db.clone();
     let role = state.identity.role.as_str();
+    let filter = scope.filter.clone();
     let result = blocking(move || {
         let conn = crate::db::open(&db)?;
         let banner = view::banner_counts(&conn)?;
@@ -326,6 +327,7 @@ pub async fn index(
             PageCtx {
                 route: Route::Ledger,
                 role,
+                scope: &filter,
                 banner,
             },
             body,
@@ -339,6 +341,7 @@ pub async fn index(
             PageCtx {
                 route: Route::Ledger,
                 role,
+                scope: &filter,
                 banner: None,
             },
             components::error("Could not read the database", &unreadable(&e, &mut logged)),
