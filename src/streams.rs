@@ -19,10 +19,12 @@
 //! `2 - 1/K` of optimal.
 //!
 //! An `active` ticket is claimed and in flight, so it is never matched behind
-//! another ticket: it stays a chain head wherever it was shown. That can raise
-//! the number of batches above the Dilworth `width`, which is the honest cost
-//! of not thrashing a running agent; `width` itself still reports the pure
-//! graph number.
+//! another ticket: it stays a chain head wherever it was shown. When `--agents K`
+//! merges chains into a bin, the topological re-walk prioritizes tickets that
+//! transitively unblock an active ticket, so no unrelated work is scheduled ahead
+//! of an agent's in-flight task. That can raise the number of batches above the
+//! Dilworth `width`, which is the honest cost of not thrashing a running agent;
+//! `width` itself still reports the pure graph number.
 //!
 //! Determinism: `ticket::list` returns rows in `(position, number)` order, so
 //! a ticket's index in that result *is* the tie-break key. That rank drives
@@ -192,7 +194,7 @@ pub fn build(list: &ListResult, graph: &Graph, agents: Option<usize>) -> Result<
     // Pack into at most `agents` bins, or one bin per chain when `agents` is
     // absent or reaches `width`.
     let bins = agents.unwrap_or(chains.len());
-    let batches = pack_bins(&chains, &active, &direct, bins);
+    let batches = pack_bins(&chains, &active, &direct, &reach, bins);
 
     // Flatten to the printed shape and record where each ticket landed.
     let mut batch_of = vec![0usize; n];
@@ -259,6 +261,7 @@ fn pack_bins(
     chains: &[Vec<usize>],
     active: &[bool],
     direct: &[(usize, usize)],
+    reach: &[Vec<u64>],
     bins: usize,
 ) -> Vec<Vec<usize>> {
     let bins = bins.max(1).min(chains.len());
@@ -279,45 +282,75 @@ fn pack_bins(
     }
     for bin in out.iter_mut() {
         // A bin holding exactly one chain keeps that chain's order; a merged
-        // bin must be re-walked so no Dependency runs backwards.
+        // bin must be re-walked so no Dependency runs backwards and nothing
+        // unrelated is scheduled ahead of an active ticket.
         if bins < chains.len() {
-            sort_tickets_topologically(bin, active, direct);
+            sort_tickets_topologically(bin, active, direct, reach);
         }
     }
     out
 }
 
 /// Order the tickets of one merged bin so every Dependency inside the bin runs
-/// earlier in the list. Kahn's algorithm with the frontier keyed by (not
-/// active, rank): an in-flight ticket still leads its stream, and among
-/// equally-ready others the one listed first by Position goes first.
-fn sort_tickets_topologically(bin: &mut Vec<usize>, active: &[bool], direct: &[(usize, usize)]) {
-    let in_bin: HashMap<usize, ()> = bin.iter().map(|&i| (i, ())).collect();
+/// earlier in the list, and no ticket is placed before an active ticket unless
+/// it transitively blocks that active ticket. Kahn's algorithm with the frontier
+/// keyed by (helps-an-active, not-active, rank): a ticket that transitively
+/// unblocks pending in-flight work leads, then active tickets themselves, and
+/// among equals the one listed first by Position goes first.
+fn sort_tickets_topologically(
+    bin: &mut Vec<usize>,
+    active: &[bool],
+    direct: &[(usize, usize)],
+    reach: &[Vec<u64>],
+) {
+    use std::collections::HashSet;
+    let in_bin: HashSet<usize> = bin.iter().copied().collect();
     let mut succ: HashMap<usize, Vec<usize>> = HashMap::new();
     let mut remaining: HashMap<usize, usize> = bin.iter().map(|&i| (i, 0)).collect();
     for &(f, t) in direct {
-        if in_bin.contains_key(&f) && in_bin.contains_key(&t) {
+        if in_bin.contains(&f) && in_bin.contains(&t) {
             succ.entry(f).or_default().push(t);
             *remaining.get_mut(&t).expect("ticket in bin") += 1;
         }
     }
-    let key = |i: usize| (!active[i], i);
-    let mut frontier: Vec<(bool, usize)> = bin
+    // Active nodes in this bin (for helps computation).
+    let bin_actives: Vec<usize> = bin.iter().filter(|&&i| active[i]).copied().collect();
+    let mut emitted: HashSet<usize> = HashSet::new();
+    let mut ready: Vec<usize> = bin
         .iter()
         .filter(|&&i| remaining[&i] == 0)
-        .map(|&i| key(i))
+        .copied()
         .collect();
-    frontier.sort();
     let mut sorted = Vec::with_capacity(bin.len());
-    while !frontier.is_empty() {
-        let (_, i) = frontier.remove(0);
+    while !ready.is_empty() {
+        // Compute pending actives (in-bin actives not yet emitted).
+        let pending_actives: Vec<usize> = bin_actives
+            .iter()
+            .filter(|&&a| !emitted.contains(&a))
+            .copied()
+            .collect();
+        // Pick the best node from ready: minimize (not-helps, not-active, rank).
+        let best_idx = ready
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, i)| {
+                let i = **i;
+                let helps = active[i]
+                    || pending_actives
+                        .iter()
+                        .any(|&a| a != i && reaches(reach, i, a));
+                (!helps, !active[i], i)
+            })
+            .map(|(idx, _)| idx)
+            .expect("ready non-empty");
+        let i = ready.remove(best_idx);
         sorted.push(i);
+        emitted.insert(i);
         for &j in succ.get(&i).map(Vec::as_slice).unwrap_or_default() {
             let deg = remaining.get_mut(&j).expect("ticket in bin");
             *deg -= 1;
             if *deg == 0 {
-                let at = frontier.partition_point(|&k| k < key(j));
-                frontier.insert(at, key(j));
+                ready.push(j);
             }
         }
     }
@@ -562,7 +595,8 @@ mod tests {
 
     /// Every open ticket appears exactly once, and for every direct edge the
     /// blocked end sits later in the same batch or the edge is listed as a
-    /// stall.
+    /// stall. Additionally, no ticket is placed before an active ticket in the
+    /// same batch unless it transitively blocks that active ticket.
     fn assert_postcondition(s: &Streams, tickets: &[Ticket]) {
         let mut seen: HashSet<&str> = HashSet::new();
         let mut pos: HashMap<&str, (usize, usize)> = HashMap::new();
@@ -605,6 +639,50 @@ mod tests {
                 }
             }
         }
+        // Active anchoring: within each batch, no item may precede an active
+        // ticket unless it transitively blocks that active ticket.
+        for st in &s.streams {
+            for (p, it) in st.items.iter().enumerate() {
+                if it.status != "active" {
+                    continue;
+                }
+                for (q, earlier) in st.items.iter().enumerate().take(p) {
+                    assert!(
+                        transitively_blocks(tickets, &earlier.id, &it.id),
+                        "{} (pos {}) does not transitively block active {} (pos {}) in batch {}",
+                        earlier.id,
+                        q,
+                        it.id,
+                        p,
+                        st.batch
+                    );
+                }
+            }
+        }
+    }
+
+    /// Does `blocker_id` transitively block `blocked_id`? Follow blocked_by
+    /// links from `blocked_id` backwards; if we reach `blocker_id`, yes.
+    fn transitively_blocks(tickets: &[Ticket], blocker_id: &str, blocked_id: &str) -> bool {
+        use std::collections::VecDeque;
+        let by_id: HashMap<&str, &Ticket> = tickets.iter().map(|t| (t.id.as_str(), t)).collect();
+        let mut visited: HashSet<&str> = HashSet::new();
+        let mut queue: VecDeque<&str> = VecDeque::new();
+        queue.push_back(blocked_id);
+        visited.insert(blocked_id);
+        while let Some(cur) = queue.pop_front() {
+            if cur == blocker_id {
+                return true;
+            }
+            if let Some(t) = by_id.get(cur) {
+                for b in &t.blocked_by {
+                    if Status::is_open(&b.status) && visited.insert(b.id.as_str()) {
+                        queue.push_back(b.id.as_str());
+                    }
+                }
+            }
+        }
+        false
     }
 
     fn ids(s: &Streams) -> Vec<String> {
@@ -695,6 +773,33 @@ mod tests {
         assert_eq!(s.stalls.len(), 1);
         assert_eq!(s.stalls[0].blocker, "A");
         assert_eq!(s.stalls[0].blocked, "B");
+        assert_postcondition(&s, &tickets);
+        // With agents=1, both chains merge into one bin; A must still come
+        // before B (it blocks B transitively).
+        let s1 = streams(tickets.clone(), Some(1));
+        assert_eq!(ids(&s1), ["A", "B"]);
+        assert_postcondition(&s1, &tickets);
+    }
+
+    #[test]
+    fn active_ticket_not_preceded_by_unrelated_work_in_merged_bin() {
+        // The four-ticket repro: LOCAL-1 ready, LOCAL-2 ready unconnected,
+        // LOCAL-3 ready blocked by LOCAL-1, LOCAL-4 active blocked by LOCAL-3.
+        // With --agents 1 all merge into one bin. Expected order:
+        // [LOCAL-1, LOCAL-3, LOCAL-4, LOCAL-2] - nothing unrelated before the
+        // active ticket unless it transitively blocks it.
+        let tickets = vec![
+            t("LOCAL-1", "ready", &[]),
+            t("LOCAL-2", "ready", &[]),
+            t("LOCAL-3", "ready", &[("LOCAL-1", "ready")]),
+            t("LOCAL-4", "active", &[("LOCAL-3", "ready")]),
+        ];
+        let s = streams(tickets.clone(), Some(1));
+        assert_eq!(
+            ids(&s),
+            ["LOCAL-1", "LOCAL-3", "LOCAL-4", "LOCAL-2"],
+            "unrelated LOCAL-2 must not precede active LOCAL-4"
+        );
         assert_postcondition(&s, &tickets);
     }
 

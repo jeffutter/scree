@@ -202,6 +202,57 @@ fn an_active_ticket_keeps_its_batch_across_runs() {
 }
 
 #[test]
+fn agents_one_does_not_schedule_unrelated_work_before_an_active_ticket() {
+    // SCR-45 regression: with --agents 1, an unconnected ticket must not land
+    // ahead of an active ticket in the merged bin.
+    let e = Env::with_flags(FLAGS);
+    e.stdout(&["add", "Foundation", "--status", "ready"]); // LOCAL-1
+    e.stdout(&["add", "Unrelated", "--status", "ready"]); // LOCAL-2
+    e.stdout(&[
+        "add",
+        "Needs Foundation",
+        "--status",
+        "ready",
+        "--blocked-by",
+        "LOCAL-1",
+    ]); // LOCAL-3
+    e.stdout(&["add", "Active work", "--status", "ready"]); // LOCAL-4
+    e.stdout(&[
+        "start",
+        "LOCAL-4",
+        "--author",
+        "agent",
+        "--session",
+        "running-agent",
+    ]);
+    e.stdout(&["dep", "add", "LOCAL-4", "LOCAL-3"]); // race: dep added after claim
+
+    let v = e.ok(&["streams", "--json", "--agents", "1"]);
+    let bs = batches(&v);
+    assert_eq!(bs.len(), 1, "expected one batch: {bs:?}");
+    let order = &bs[0];
+    // LOCAL-4 is active; everything before it must transitively block it.
+    let pos_active = order
+        .iter()
+        .position(|id| id == "LOCAL-4")
+        .expect("LOCAL-4 listed");
+    // LOCAL-2 (unrelated) must come after LOCAL-4.
+    let pos_unrelated = order
+        .iter()
+        .position(|id| id == "LOCAL-2")
+        .expect("LOCAL-2 listed");
+    assert!(
+        pos_unrelated > pos_active,
+        "unrelated LOCAL-2 must not precede active LOCAL-4: {order:?}"
+    );
+    // LOCAL-1 and LOCAL-3 transitively block LOCAL-4 so they may precede it.
+    let pos_1 = order.iter().position(|id| id == "LOCAL-1").unwrap();
+    let pos_3 = order.iter().position(|id| id == "LOCAL-3").unwrap();
+    assert!(pos_1 < pos_3, "LOCAL-1 blocks LOCAL-3: {order:?}");
+    assert!(pos_3 < pos_active, "LOCAL-3 blocks LOCAL-4: {order:?}");
+}
+
+#[test]
 fn agents_zero_is_a_usage_error() {
     let e = Env::with_flags(FLAGS);
     e.stdout(&["add", "One", "--status", "ready"]);
