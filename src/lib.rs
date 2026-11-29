@@ -10,6 +10,7 @@ pub mod output;
 pub mod project;
 pub mod scope;
 pub mod skill;
+pub mod streams;
 pub mod sweep;
 pub mod ticket;
 pub mod tui;
@@ -265,6 +266,37 @@ pub fn run(cli: Cli, env: &Env, cwd: &Path) -> Result<Outcome> {
                 Format::Json => output::to_json(&g).map(Outcome::Print),
                 Format::Text => Ok(Outcome::Print(graph::render_text(
                     &g,
+                    graph::use_unicode(a.ascii, env),
+                    output::use_color(env),
+                ))),
+            }
+        }
+        Command::Streams(mut a) => {
+            apply_project_override(&mut a.scope, cli.project.as_deref(), cwd);
+            if a.agents == Some(0) {
+                return Err(Error::Usage("--agents must be at least 1".into()));
+            }
+            // The plan spans the Project: one Worktree's backlog says nothing
+            // about parallelism. resolve_where only widens past the current
+            // Worktree in the all_worktrees branch (src/ticket.rs), so set it.
+            a.scope.all_worktrees = true;
+            sweep::sweep_auto(&mut conn, env, cwd, Some(&a.scope), None)?;
+            // A plan must not drop tickets silently, so there is no limit.
+            let list_args = ListArgs {
+                status: a.status,
+                for_who: a.for_who,
+                scope: a.scope,
+                archived: a.archived,
+                limit: Some(u32::MAX),
+                ..ListArgs::default()
+            };
+            let list = ticket::list(&conn, cwd, &list_args, &identity)?;
+            let g = graph::build(&list)?;
+            let s = streams::build(&list, &g, a.agents)?;
+            match format {
+                Format::Json => output::to_json(&s).map(Outcome::Print),
+                Format::Text => Ok(Outcome::Print(streams::render_text(
+                    &s,
                     graph::use_unicode(a.ascii, env),
                     output::use_color(env),
                 ))),

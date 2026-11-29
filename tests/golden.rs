@@ -165,7 +165,11 @@ fn diamond(e: &Env) {
 }
 
 fn graph_out(e: &Env, locale: &str, args: &[&str]) -> String {
-    let mut a = vec!["graph"];
+    read_out(e, "graph", locale, args)
+}
+
+fn read_out(e: &Env, command: &str, locale: &str, args: &[&str]) -> String {
+    let mut a = vec![command];
     a.extend_from_slice(args);
     let out = e.run_env_at(e.path(), &[("LANG", locale)], &a);
     assert_eq!(out.status.code(), Some(0), "{a:?}: {out:?}");
@@ -191,6 +195,25 @@ fn graph_outputs_are_stable() {
     check(
         "graph.json",
         &(graph_out(&e, "en_US.UTF-8", &["--json"]) + "\n"),
+    );
+}
+
+/// Streams carry no timestamps, so they are pinned unredacted.
+#[test]
+fn streams_outputs_are_stable() {
+    let e = Env::with_flags(FLAGS);
+    diamond(&e);
+    check(
+        "streams.txt",
+        &(read_out(&e, "streams", "en_US.UTF-8", &["--text"]) + "\n"),
+    );
+    check(
+        "streams_ascii.txt",
+        &(read_out(&e, "streams", "en_US.UTF-8", &["--text", "--ascii"]) + "\n"),
+    );
+    check(
+        "streams.json",
+        &(read_out(&e, "streams", "en_US.UTF-8", &["--json"]) + "\n"),
     );
 }
 

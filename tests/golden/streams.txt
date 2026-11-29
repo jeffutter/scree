@@ -1,0 +1,25 @@
+width: 3  agents: auto  tickets: 5
+stream 1
+  LOCAL-1 Foundation
+  LOCAL-2 Left
+  LOCAL-4 Top
+stream 2
+  LOCAL-3 Right
+stream 3
+  LOCAL-5 Loner
+stalls:
+  LOCAL-3 waits on LOCAL-1 (stream 1 -> 2)
+  LOCAL-4 waits on LOCAL-3 (stream 2 -> 1)
+critical path:
+  LOCAL-1 (batch 1) -> LOCAL-2 (batch 1) -> LOCAL-4 (batch 1)
+claim commands (paste one column per terminal):
+# stream 1
+scree start LOCAL-1
+scree start LOCAL-2
+scree start LOCAL-4
+# stream 2
+scree start LOCAL-3
+# stream 3
+scree start LOCAL-5
+note: tickets in different streams may still edit the same files; this plan sees Dependencies only.
+

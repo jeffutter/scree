@@ -61,6 +61,7 @@ Position:
 - Sort for `next` and `list` is `(position, number)`. Cross-Scope reads sort by Project key first.
 - Among subtasks only the first unsettled sibling by position is Available. An agent ticket does not queue behind an earlier `human` sibling (the agent could never take it); a human ticket waits on every earlier open sibling. A dependency decides Available; position never unblocks anything.
 - `move` to another Worktree places the tree last in the new set.
+- A Stream (`scree streams`) is computed from Dependencies alone; Position only breaks ties inside it. Nothing about a Stream is stored.
 
 Uniqueness:
 

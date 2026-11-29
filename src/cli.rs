@@ -357,6 +357,29 @@ pub struct GraphArgs {
     pub ascii: bool,
 }
 
+/// Plan the unfinished tickets into parallel dependency streams. Unlike the
+/// other reads, `streams` spans the whole Project by default, so
+/// `--all-worktrees` is accepted but redundant.
+#[derive(Debug, Args)]
+pub struct StreamsArgs {
+    /// Pack the plan into at most N streams; default one per chain
+    #[arg(long, value_name = "N")]
+    pub agents: Option<usize>,
+    /// Repeatable; default draft, ready and active
+    #[arg(long, value_enum)]
+    pub status: Vec<Status>,
+    #[arg(long = "for", value_enum)]
+    pub for_who: Option<ForWho>,
+    #[command(flatten)]
+    pub scope: ScopeArgs,
+    /// Include archived tickets
+    #[arg(long)]
+    pub archived: bool,
+    /// Draw with ASCII instead of Unicode glyphs
+    #[arg(long)]
+    pub ascii: bool,
+}
+
 #[derive(Debug, Args)]
 pub struct EditArgs {
     pub id: String,
@@ -484,6 +507,8 @@ pub enum Command {
     List(ListArgs),
     /// Draw the dependency graph of the listed tickets
     Graph(GraphArgs),
+    /// Plan the backlog into parallel dependency streams
+    Streams(StreamsArgs),
     /// Change a ticket's title, description, plan or assignee
     Edit(EditArgs),
     /// Draft to ready

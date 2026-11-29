@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use crate::cli::Status;
 use crate::error::{Error, Result};
 use crate::identity::Env;
 use crate::model::ListResult;
@@ -56,7 +57,7 @@ pub struct Graph {
 }
 
 fn unfinished(status: &str) -> bool {
-    matches!(status, "draft" | "ready" | "active")
+    Status::is_open(status)
 }
 
 pub fn build(list: &ListResult) -> Result<Graph> {
