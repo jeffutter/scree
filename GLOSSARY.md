@@ -30,21 +30,25 @@ A statement that one ticket cannot start until another is done. The waiting tick
 **Critical path**
 The longest chain of unfinished tickets in which each waits on the previous one, as drawn by `scree graph`. Finishing it takes the most sequential steps, so a delay anywhere on it delays everything after.
 
+**Stream**
+One sequential line of unfinished tickets worked end to end by one Caller, several of which run side by side to cover the backlog. Which Stream a ticket is in gets computed when asked and never stored.
+_Avoid_: Batch, lane, queue, parallel track
+
 **Acceptance Criterion**
 An outcome a ticket must achieve, stated so it can be verified. Checking one is a claim by whoever checked it, recorded with the evidence they gave. It is not a fact Scree established.
-_Avoid_: Subtask (a subtask is work to perform, not an outcome to check)
+_Avoid_: Subtask. A subtask is work to perform. This is an outcome to check.
 
 **Project**
 The git repository a ticket was created in, identified by the path of its root checkout and named by the last segment of that path. A moved root must be relinked to keep its tickets. Fixed when the ticket is created.
 
 **Worktree**
-A linked checkout of a Project, other than its root checkout. A ticket made in one records it; a ticket made in the root checkout has none.
+A linked checkout of a Project, other than its root checkout. A ticket made in one records it. A ticket made in the root checkout has none.
 
 **Scope**
 The Project and Worktree a ticket belongs to, detected from the directory a command runs in. Reads show the current Worktree's tickets unless widened. A ticket may have no Scope at all (an unscoped ticket), for one-off work outside any Project. In `scree web` the Scope comes from the URL query, not the working directory, and no query means all Projects and Worktrees.
 
 **Comment**
-A note on a ticket, added by a person or an agent as work proceeds: findings, a change of direction, a replan. Appended by default and never edited. It can be deleted.
+A note on a ticket, added by a person or an agent as work proceeds: findings, a change of direction, a revised plan. Appended by default and never edited. It can be deleted.
 
 **Archived**
 A ticket removed from default views. Separate from status: an archived ticket keeps the status it ended with. Tickets are archived when their Worktree closes, and the ones still unfinished are abandoned first.
