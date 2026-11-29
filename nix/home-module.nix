@@ -1,4 +1,8 @@
-# Home Manager module: `scree web` as a launchd agent (macOS).
+# Home Manager module: `scree web` as a user service.
+#
+# On macOS it installs a launchd agent; on Linux, a systemd user service.
+# Output goes to ~/Library/Logs on macOS and the user journal on Linux
+# (journalctl --user -u scree-web).
 #
 # The server listens on `services.scree-web.port`: 7733 by default, as
 # `scree web` does, or a free port chosen at each start if set to 0. The CLI
@@ -7,11 +11,12 @@ self:
 { config, lib, pkgs, ... }:
 let
   cfg = config.services.scree-web;
-  logs = "${config.home.homeDirectory}/Library/Logs";
+  isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
+  isLinux = pkgs.stdenv.hostPlatform.isLinux;
 in
 {
   options.services.scree-web = {
-    enable = lib.mkEnableOption "the scree web UI as a launchd agent";
+    enable = lib.mkEnableOption "the scree web UI as a user service";
 
     package = lib.mkOption {
       type = lib.types.package;
@@ -28,7 +33,8 @@ in
         The port, passed as `scree web --port`. The default, 7733, is also the
         `scree web` default. 0 picks a free port at each start. `scree web
         status` reports the bound port either way. If the port is taken, the
-        server fails and launchd keeps restarting it until the port is free.
+        server fails and the service manager keeps restarting it until the
+        port is free.
       '';
     };
 
@@ -45,30 +51,47 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
-    assertions = [
-      {
-        assertion = pkgs.stdenv.hostPlatform.isDarwin;
-        message = "services.scree-web runs under launchd and supports only macOS";
-      }
-    ];
-
-    launchd.agents.scree-web = {
-      enable = true;
-      config = {
-        ProgramArguments = [ "${cfg.package}/bin/scree" "web" "--port" (toString cfg.port) ] ++ cfg.extraArgs;
-        RunAtLoad = true;
-        KeepAlive = true;
-        EnvironmentVariables = {
-          # launchd does not pass the shell's XDG_DATA_HOME, and the server and
-          # CLI find each other through the database path.
-          SCREE_DB = "${config.xdg.dataHome}/scree/scree.db";
-          # Linking commits runs git, and launchd's PATH has no nix profile.
-          PATH = "${lib.makeBinPath [ pkgs.git ]}:/usr/bin:/bin";
+  config = lib.mkMerge [
+    # macOS: launchd agent
+    (lib.mkIf (cfg.enable && isDarwin) {
+      launchd.agents.scree-web = {
+        enable = true;
+        config = {
+          ProgramArguments = [ "${cfg.package}/bin/scree" "web" "--port" (toString cfg.port) ] ++ cfg.extraArgs;
+          RunAtLoad = true;
+          KeepAlive = true;
+          EnvironmentVariables = {
+            # launchd does not pass the shell's XDG_DATA_HOME, and the server and
+            # CLI find each other through the database path.
+            SCREE_DB = "${config.xdg.dataHome}/scree/scree.db";
+            # Linking commits runs git, and launchd's PATH has no nix profile.
+            PATH = "${lib.makeBinPath [ pkgs.git ]}:/usr/bin:/bin";
+          };
+          StandardOutPath = "${config.home.homeDirectory}/Library/Logs/scree-web.log";
+          StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/scree-web.err.log";
         };
-        StandardOutPath = "${logs}/scree-web.log";
-        StandardErrorPath = "${logs}/scree-web.err.log";
       };
-    };
-  };
+    })
+
+    # Linux: systemd user service
+    (lib.mkIf (cfg.enable && isLinux) {
+      systemd.user.services.scree-web = {
+        Unit.Description = "scree web server";
+        Service = {
+          ExecStart = [ "${cfg.package}/bin/scree" "web" "--port" (toString cfg.port) ] ++ cfg.extraArgs;
+          Restart = "always";
+          RestartSec = "5";
+          Environment = [
+            # systemd does not pass the shell's XDG_DATA_HOME, and the server
+            # and CLI find each other through the database path.
+            "SCREE_DB=${config.xdg.dataHome}/scree/scree.db"
+            # Linking commits runs git. Unlike launchd, systemd replaces the
+            # whole PATH here, so keep the standard dirs on the end.
+            "PATH=${lib.makeBinPath [ pkgs.git ]}:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin"
+          ];
+        };
+        Install.WantedBy = [ "default.target" ];
+      };
+    })
+  ];
 }

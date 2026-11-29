@@ -7,6 +7,12 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     crane.url = "github:ipetkov/crane";
+    # Used only by checks.home-module to evaluate the Home Manager module against
+    # real option definitions, catching a wrong option name or type at check time.
+    home-manager = {
+      url = "github:nix-community/home-manager";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
@@ -15,10 +21,11 @@
     , flake-utils
     , rust-overlay
     , crane
+    , home-manager
     ,
     }:
     {
-      # `services.scree-web`: `scree web` as a launchd agent (macOS).
+      # `services.scree-web`: `scree web` as a user service (launchd on macOS, systemd on Linux).
       homeManagerModules.default = import ./nix/home-module.nix self;
     }
     // flake-utils.lib.eachDefaultSystem (
@@ -72,6 +79,69 @@
           node $out/mods/scree/scree.test.mjs
           substituteInPlace $out/mods/scree/main.js --replace-fail "@scree@" "${scree}/bin/scree"
         '';
+
+        # Evaluate the Home Manager module for both Linux and Darwin homes.
+        # Uses a stub scree package so cross-eval doesn't need the real binary.
+        # Asserts expected declarations; dumps both as JSON for inspection.
+        home-module-check =
+          let
+            stubScree = pkgs.writeShellScriptBin "scree" "";
+            evalFor = sys:
+              let
+                hmPkgs = import nixpkgs { system = sys; };
+              in
+              home-manager.lib.homeManagerConfiguration {
+                pkgs = hmPkgs;
+                modules = [
+                  (import ./nix/home-module.nix self)
+                  {
+                    home.username = "tester";
+                    home.homeDirectory = "/home/tester";
+                    home.stateVersion = "25.11";
+                    programs.home-manager.enable = true;
+                    services.scree-web = {
+                      enable = true;
+                      package = stubScree;
+                    };
+                  }
+                ];
+              };
+            linuxCfg = evalFor "x86_64-linux";
+            darwinCfg = evalFor "aarch64-darwin";
+            linuxJson = builtins.toJSON linuxCfg.config.systemd.user.services.scree-web;
+            darwinJson = builtins.toJSON darwinCfg.config.launchd.agents.scree-web.config;
+          in
+          pkgs.runCommand "home-module-check"
+            {
+              nativeBuildInputs = [ pkgs.jq ];
+              passAsFile = [ "linuxJson" "darwinJson" ];
+              inherit linuxJson darwinJson;
+            }
+            ''
+              mkdir $out
+
+              # Linux assertions
+              jq -e '.Install.WantedBy == ["default.target"]' < "$linuxJsonPath" > /dev/null \
+                || { echo "FAIL: Linux Install.WantedBy"; cat "$linuxJsonPath" | jq . >&2; exit 1; }
+              jq -e '.Service.Restart == "always"' < "$linuxJsonPath" > /dev/null \
+                || { echo "FAIL: Linux Service.Restart"; exit 1; }
+              jq -e '.Service.Environment | any(startswith("SCREE_DB=") and contains("scree/scree.db"))' \
+                < "$linuxJsonPath" > /dev/null \
+                || { echo "FAIL: Linux SCREE_DB env"; exit 1; }
+              jq -e '.Service.Environment | any(startswith("PATH=") and contains("git"))' \
+                < "$linuxJsonPath" > /dev/null \
+                || { echo "FAIL: Linux PATH with git"; exit 1; }
+
+              # Darwin assertions
+              jq -e '.KeepAlive == true' < "$darwinJsonPath" > /dev/null \
+                || { echo "FAIL: Darwin KeepAlive"; exit 1; }
+              jq -e '.RunAtLoad == true' < "$darwinJsonPath" > /dev/null \
+                || { echo "FAIL: Darwin RunAtLoad"; exit 1; }
+
+              cp "$linuxJsonPath" $out/linux.json
+              cp "$darwinJsonPath" $out/darwin.json
+              echo "home-module-check passed" > $out/result.txt
+            '';
       in
       {
         packages = {
@@ -93,6 +163,7 @@
             # tests/web_live.rs drives the /test/* routes of this feature.
             cargoNextestExtraArgs = "--features test-routes";
           });
+          home-module = home-module-check;
         };
 
         devShells.default = pkgs.mkShell ({
