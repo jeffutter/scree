@@ -494,7 +494,18 @@ pub fn render_text(s: &Streams, unicode: bool, color: bool) -> String {
     for st in &s.streams {
         out.push_str(&format!("# stream {}\n", st.batch));
         for it in &st.items {
-            out.push_str(&format!("scree start {}\n", it.id));
+            match it.status.as_str() {
+                "draft" => {
+                    out.push_str(&format!("scree ready {}\n", it.id));
+                    out.push_str(&format!("scree start {}\n", it.id));
+                }
+                "active" => {
+                    out.push_str(&format!("# {} already active\n", it.id));
+                }
+                _ => {
+                    out.push_str(&format!("scree start {}\n", it.id));
+                }
+            }
         }
     }
     out.push_str(&dim(
@@ -781,5 +792,37 @@ mod tests {
         assert!(text.contains("waits on"), "{text}");
         assert!(text.contains("scree start A"), "{text}");
         assert!(text.contains("Dependencies only"), "{text}");
+    }
+
+    #[test]
+    fn claim_commands_respect_status() {
+        // A draft, a ready and an active ticket in one stream.
+        let tickets = vec![
+            t("DRAFT-1", "draft", &[]),
+            t("READY-1", "ready", &[]),
+            t("ACTIVE-1", "active", &[]),
+        ];
+        let s = streams(tickets, Some(1));
+        let text = render_text(&s, true, false);
+
+        // Draft: preceded by scree ready, then scree start.
+        assert!(
+            text.contains("scree ready DRAFT-1\nscree start DRAFT-1"),
+            "draft should have ready before start:\n{text}"
+        );
+        // Ready: just scree start.
+        assert!(
+            text.contains("scree start READY-1"),
+            "ready should have start command:\n{text}"
+        );
+        // Active: a comment, not a command.
+        assert!(
+            text.contains("# ACTIVE-1 already active"),
+            "active should emit a comment:\n{text}"
+        );
+        assert!(
+            !text.contains("scree start ACTIVE-1"),
+            "active should NOT have a start command:\n{text}"
+        );
     }
 }

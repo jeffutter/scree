@@ -226,3 +226,63 @@ fn spans_the_whole_project_not_just_the_current_worktree() {
     let s_ids: Vec<String> = batches(&s).into_iter().flatten().collect();
     assert_eq!(g_ids, s_ids);
 }
+
+#[test]
+fn claim_commands_all_succeed_when_pasted_in_order() {
+    // Regression pin for SCR-44: every `scree` line printed under "claim
+    // commands" must exit 0 when run sequentially in the same env.
+    let e = Env::with_flags(FLAGS);
+    // A draft ticket (the `scree add` default) and a ready ticket.
+    e.stdout(&["add", "Draft idea nobody promoted"]);
+    e.stdout(&["add", "Ready work", "--status", "ready"]);
+
+    let text = e.stdout(&["streams", "--text"]);
+
+    // Extract lines that start with "scree " (skip comments and blank lines).
+    let commands: Vec<Vec<&str>> = text
+        .lines()
+        .filter(|l| l.starts_with("scree "))
+        .map(|l| l.split_whitespace().skip(1).collect())
+        .collect();
+
+    assert!(!commands.is_empty(), "no scree commands found:\n{text}");
+
+    // Run each command in order; all must succeed.
+    for args in &commands {
+        let code = e.code(args);
+        assert_eq!(code, 0, "command failed: scree {args:?}\ntext was:\n{text}");
+    }
+}
+
+#[test]
+fn claim_commands_skip_active_tickets() {
+    // An already-active ticket emits a comment, not a command.
+    let e = Env::with_flags(FLAGS);
+    e.stdout(&["add", "Held by another", "--status", "ready"]);
+    e.stdout(&["start", "LOCAL-1", "--author", "other", "--session", "s2"]);
+    e.stdout(&["add", "Free to claim", "--status", "ready"]);
+
+    let text = e.stdout(&["streams", "--text"]);
+
+    // LOCAL-1 is active so should appear as a comment, not a command.
+    assert!(
+        text.contains("# LOCAL-1 already active"),
+        "expected comment for active ticket:\n{text}"
+    );
+    assert!(
+        !text.contains("scree start LOCAL-1"),
+        "active ticket should not have a start command:\n{text}"
+    );
+
+    // Every printed command still succeeds.
+    let commands: Vec<Vec<&str>> = text
+        .lines()
+        .filter(|l| l.starts_with("scree "))
+        .map(|l| l.split_whitespace().skip(1).collect())
+        .collect();
+
+    for args in &commands {
+        let code = e.code(args);
+        assert_eq!(code, 0, "command failed: scree {args:?}\ntext was:\n{text}");
+    }
+}
