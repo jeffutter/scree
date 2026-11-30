@@ -18,12 +18,16 @@ unicode-width = "0.2"
 # vertex that is both an edge source and target, which every interior ticket of
 # the path-cover construction is.
 pathfinding = { version = "4.16.0", default-features = false }
-rusqlite = { version = "0.43", features = ["bundled"] }
+# "functions" lets migration 8 backfill UUIDs through a Rust SQL function.
+rusqlite = { version = "0.43", features = ["bundled", "functions"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.1"
 tempfile = "3.27.0"
 thiserror = "2.0.21"
+# Ticket and Decision ids are allocated per database, so export/import between
+# machines needs a stable identity of its own: a UUIDv7.
+uuid = { version = "1", features = ["v7"] }
 # scree web (ADR 0003): axum serves, maud renders HTML, tokio is axum's runtime.
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query"] }
 maud = "0.27.0"

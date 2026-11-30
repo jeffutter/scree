@@ -15,6 +15,7 @@ use crate::model::{
 };
 use crate::project::{self, Project};
 use crate::scope::{self, Scope, path_str};
+use uuid::Uuid;
 
 /// SQL for a ticket's display id; needs aliases `t` (ticket), `p` (its
 /// project) and `pt` (its parent, LEFT JOINed).
@@ -218,8 +219,8 @@ pub fn add(conn: &mut Connection, scope: &Scope, t: &NewTicket) -> Result<Ticket
         tx.execute(
             &format!(
                 "INSERT INTO tickets (project_id, parent_id, number, label, title, description, plan, status,
-                    \"for\", position, worktree_path, next_criterion_number, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?12, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, {NOW}, {NOW})"
+                    \"for\", position, worktree_path, next_criterion_number, created_at, updated_at, uuid)
+                 VALUES (?1, ?2, ?3, ?12, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, {NOW}, {NOW}, ?13)"
             ),
             params![
                 project_id,
@@ -234,6 +235,7 @@ pub fn add(conn: &mut Connection, scope: &Scope, t: &NewTicket) -> Result<Ticket
                 worktree,
                 t.criteria.len() as i64 + 1,
                 label,
+                Uuid::now_v7().to_string(),
             ],
         )?;
         let id = tx.last_insert_rowid();

@@ -20,6 +20,7 @@ use crate::scope::{self, Scope, path_str};
 use crate::ticket::{
     ScopeFilter, display_id, filter_project, resolve, scope_project, time_bound, touch,
 };
+use uuid::Uuid;
 
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
 
@@ -264,10 +265,17 @@ pub fn add(
         )?;
         tx.execute(
             &format!(
-                "INSERT INTO decisions (project_id, number, question, options, recommendation, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, {NOW})"
+                "INSERT INTO decisions (project_id, number, question, options, recommendation, created_at, uuid)
+                 VALUES (?1, ?2, ?3, ?4, ?5, {NOW}, ?6)"
             ),
-            params![project_id, number, question.trim(), options_json, recommendation],
+            params![
+                project_id,
+                number,
+                question.trim(),
+                options_json,
+                recommendation,
+                Uuid::now_v7().to_string()
+            ],
         )?;
         let id = tx.last_insert_rowid();
         tx.execute(

@@ -13,6 +13,7 @@ Logical schema for v1. Vocabulary is in `../GLOSSARY.md`.
 - `PRAGMA user_version` holds the schema version. Migrations are an ordered list of SQL scripts embedded in the binary, applied forward-only, all pending ones in one transaction, when the database is opened.
 - A database whose `user_version` is newer than the binary knows is refused with a clear error. There is no downgrade.
 - Migration 1 is the v1 schema below and seeds the `LOCAL` project row.
+- Migration 8 backfills `uuid` for existing tickets and Decisions, using each row's `created_at` (whole seconds) as the UUIDv7 timestamp; a `created_at` that cannot be read fails the migration. The rest of the UUID is random, so databases copied before this migration get different UUIDs for the same ticket and those never match.
 - Policy once v1 has shipped is not settled here.
 
 ## Tables
@@ -35,6 +36,7 @@ Logical schema for v1. Vocabulary is in `../GLOSSARY.md`.
 | column | notes |
 | --- | --- |
 | `id` | integer primary key; foreign keys point here |
+| `uuid` | text, a UUIDv7 in hyphenated lowercase, required and unique; see Stable identity |
 | `project_id` | not null, references `projects` |
 | `parent_id` | nullable, references `tickets`; NULL for a top-level ticket |
 | `number` | integer; the ticket number for a top-level ticket, the subtask number within its parent for a subtask |
@@ -70,6 +72,12 @@ Uniqueness:
 
 The display id (`SCR-12`, `SCR-12.3`) is the Key plus the ticket's `label`, which is stored and never changes. A new top-level ticket's label is its Project number; a subtask's is `<parent label>.<n>` from the parent's counter, except that a subtask of a ticket whose label is already dotted (one promoted out of a parent) takes a fresh Project number, since ids nest two deep. Numbers are never reused, even after a delete. `edit --parent` / `--no-parent` re-parent a row in place: the row id and the label (so the display id, comments, criteria and dependency edges) are kept; only the parent, the internal sibling `number` (from the new parent's counter, or the Project's for a promoted ticket), the worktree and the position change. A dotted id therefore no longer implies a subtask; the `parent` field says so.
 
+### Stable identity
+
+Ids and numbers are allocated per database, so `SCR-12` or `D-3` cannot name the same record on two machines. Every ticket and every Decision therefore also has a `uuid`: a UUIDv7 assigned at creation and never changed, by edit, re-parent, `move` or sweep. No command prints it. Comments have none.
+
+The column is required and unique. `ALTER TABLE` cannot add `NOT NULL UNIQUE` to a populated table, so a unique index (`tickets_uuid`, `decisions_uuid`) keeps values distinct and a virtual column, `uuid_required`, carries `CHECK (uuid IS NOT NULL)`. That column holds no data.
+
 ### dependencies
 
 `dependencies(ticket_id, blocked_by_id)`: composite primary key, both reference `tickets` with ON DELETE CASCADE, `CHECK (ticket_id <> blocked_by_id)`. A row means `ticket_id` waits for `blocked_by_id` to be done. The library query `ticket::blocks` reads the rows in reverse (direct dependents, and the parent of a subtask, as `Blocked` values with a `holding` flag); it is not part of `scree show`.
@@ -94,7 +102,7 @@ The display id (`SCR-12`, `SCR-12.3`) is the Key plus the ticket's `label`, whic
 
 ### decisions and decision_tickets
 
-`decisions(id, project_id, number, question, options, recommendation, status, answer, rationale, decided_by, decided_at, superseded_by, created_at)`, with `UNIQUE(project_id, number)`; `decision_tickets(decision_id, ticket_id)`, primary key `(decision_id, ticket_id)`.
+`decisions(id, uuid, project_id, number, question, options, recommendation, status, answer, rationale, decided_by, decided_at, superseded_by, created_at)`, with `UNIQUE(project_id, number)` and the `uuid` of Stable identity (above); `decision_tickets(decision_id, ticket_id)`, primary key `(decision_id, ticket_id)`.
 
 - A Decision is a question a human must answer, scoped to the Project and shared by every ticket it is linked to. The display id is `D-<n>`, `n` from a `next_decision_number` counter on `projects`.
 - `options` is a JSON array of strings (CHECK `json_valid`). `status` is `open` or `decided`; a CHECK ties `decided` to a non-null `answer` and `decided_at`.
@@ -117,6 +125,7 @@ The display id (`SCR-12`, `SCR-12.3`) is the Key plus the ticket's `label`, whic
 In SQL:
 
 - Unique Key and unique root path.
+- A required, unique `uuid` on tickets and decisions.
 - CHECKs on `status`, `for` and `checked`.
 - The claimer columns are set if and only if `status = 'active'` (CHECK).
 - Foreign keys, and no self-dependency.

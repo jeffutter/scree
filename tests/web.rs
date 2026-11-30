@@ -2878,8 +2878,8 @@ fn decisions_queue_is_capped_at_200_rows_with_show_more() {
             .unwrap();
         for n in 1..=300 {
             tx.execute(
-                "INSERT INTO decisions (project_id, number, question, options, status, created_at)
-                 VALUES (?1, ?2, ?3, '[]', 'open', '2026-01-01T00:00:00Z')",
+                "INSERT INTO decisions (project_id, number, question, options, status, created_at, uuid)
+                 VALUES (?1, ?2, ?3, '[]', 'open', '2026-01-01T00:00:00Z', ?3)",
                 rusqlite::params![pid, n + 10, format!("Q{n}")],
             )
             .unwrap();
@@ -3099,8 +3099,8 @@ fn ledger_escapes_hostile_text_and_caps_rows() {
             .unwrap();
         for n in 1..=300 {
             tx.execute(
-                "INSERT INTO decisions (project_id, number, question, options, status, created_at, answer, decided_by, decided_at)
-                 VALUES (?1, ?2, ?3, '[]', 'decided', '2026-01-01T00:00:00Z', '<script>alert(1)</script>', 'human', '2026-01-02T00:00:00Z')",
+                "INSERT INTO decisions (project_id, number, question, options, status, created_at, answer, decided_by, decided_at, uuid)
+                 VALUES (?1, ?2, ?3, '[]', 'decided', '2026-01-01T00:00:00Z', '<script>alert(1)</script>', 'human', '2026-01-02T00:00:00Z', ?3)",
                 rusqlite::params![pid, n, format!("Q{n}")],
             )
             .unwrap();
