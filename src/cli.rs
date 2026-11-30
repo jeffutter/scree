@@ -194,6 +194,20 @@ pub struct NextArgs {
 }
 
 #[derive(Debug, Args)]
+pub struct ExportArgs {
+    /// Tickets to write, each with its subtasks; a subtask needs its parent named too
+    #[arg(
+        value_name = "ID",
+        required_unless_present = "all",
+        conflicts_with = "all"
+    )]
+    pub ids: Vec<String>,
+    /// Every ticket of the Project: every Worktree and status, archived included
+    #[arg(long)]
+    pub all: bool,
+}
+
+#[derive(Debug, Args)]
 #[command(group(clap::ArgGroup::new("place").required(true).multiple(false)
     .args(["before", "after", "first", "last"])))]
 pub struct ReorderArgs {
@@ -503,6 +517,8 @@ pub enum Command {
     Add(AddArgs),
     /// Print one ticket in full
     Show { id: String },
+    /// Write the named tickets and their subtasks, or with --all every ticket of the Project, to stdout as one JSON document
+    Export(ExportArgs),
     /// List tickets
     List(ListArgs),
     /// Draw the dependency graph of the listed tickets

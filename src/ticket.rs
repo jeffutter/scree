@@ -17,9 +17,9 @@ use crate::project::{self, Project};
 use crate::scope::{self, Scope, path_str};
 use uuid::Uuid;
 
-/// SQL for a ticket's display id; needs aliases `t` (ticket), `p` (its
-/// project) and `pt` (its parent, LEFT JOINed).
-const ID_EXPR: &str = "p.key || '-' || t.label";
+/// SQL for a ticket's display id; needs aliases `t` (ticket) and `p` (its
+/// project).
+pub(crate) const ID_EXPR: &str = "p.key || '-' || t.label";
 
 /// SQL for a ticket (alias `t`) with a blocker that is not done. An abandoned
 /// blocker still blocks.

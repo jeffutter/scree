@@ -138,6 +138,13 @@ Print one ticket in full
 
 - `<ID>` (required)
 
+### `scree export [OPTIONS] [ID]...`
+
+Write the named tickets and their subtasks, or with --all every ticket of the Project, to stdout as one JSON document
+
+- `<IDS>`: Tickets to write, each with its subtasks; a subtask needs its parent named too
+- `--all`: Every ticket of the Project: every Worktree and status, archived included
+
 ### `scree list [OPTIONS]`
 
 List tickets

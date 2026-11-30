@@ -121,6 +121,7 @@ scree list                           # tickets in the current worktree
 scree list --available               # ready and unblocked
 scree list --all-worktrees           # the whole project
 scree show SCR-12                    # the full ticket
+scree export --all > tickets.json    # every ticket of the project, as one file
 scree next                           # what an agent would pick up
 scree dep add SCR-14 SCR-12          # SCR-14 waits for SCR-12
 scree reorder SCR-15 --before SCR-12

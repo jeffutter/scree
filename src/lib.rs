@@ -3,6 +3,7 @@ pub mod cli;
 pub mod db;
 pub mod decision;
 pub mod error;
+pub mod export;
 pub mod graph;
 pub mod identity;
 pub mod model;
@@ -334,6 +335,21 @@ pub fn run(cli: Cli, env: &Env, cwd: &Path) -> Result<Outcome> {
         Command::Show { id } => {
             let t = ticket::show(&conn, &id)?;
             emit(format, &t, || output::render_text_ticket(&t))
+        }
+        Command::Export(a) => {
+            if cli.text {
+                return Err(Error::Usage("export writes JSON only; drop --text".into()));
+            }
+            // No sweep: an export changes nothing.
+            let mut scope = cli::ScopeArgs::default();
+            let selection = if a.all {
+                apply_project_override(&mut scope, cli.project.as_deref(), cwd);
+                export::Selection::All(&scope)
+            } else {
+                export::Selection::Ids(&a.ids)
+            };
+            let file = export::export(&mut conn, cwd, selection)?;
+            output::to_json(&file).map(Outcome::Print)
         }
         Command::Add(a) => {
             sweep::sweep_auto(&mut conn, env, cwd, None, cli.project.as_deref())?;
