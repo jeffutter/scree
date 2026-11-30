@@ -25,7 +25,7 @@ Tests extract every `scree ...` command line from the prose and check that it pa
 
 ## Commands left out of the reference
 
-`skill`, `project` (relink), `sweep`, `archive`, `unarchive`. They are human or maintenance commands; sweeping already runs lazily. Every other command is documented, including `export`, `dep`, `criteria`, `check`, `comment`, `move` and `reorder`.
+`skill`, `project` (relink), `sweep`, `archive`, `unarchive`. They are human or maintenance commands; sweeping already runs lazily. Every other command is documented, including `export`, `import`, `dep`, `criteria`, `check`, `comment`, `move` and `reorder`.
 
 ## What the prose says
 

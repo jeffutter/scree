@@ -6,6 +6,7 @@ pub mod error;
 pub mod export;
 pub mod graph;
 pub mod identity;
+pub mod import;
 pub mod model;
 pub mod output;
 pub mod project;
@@ -350,6 +351,19 @@ pub fn run(cli: Cli, env: &Env, cwd: &Path) -> Result<Outcome> {
             };
             let file = export::export(&mut conn, cwd, selection)?;
             output::to_json(&file).map(Outcome::Print)
+        }
+        Command::Import { file } => {
+            // No sweep: a refused file or a failed import changes nothing.
+            let file = import::read(&cwd.join(file))?;
+            let report = import::import(&mut conn, cwd, cli.project.as_deref(), &identity, &file)?;
+            let out = emit(format, &report, || report.render_text())?;
+            match (report.warning(), out) {
+                (Some(warning), Outcome::Print(out)) => {
+                    eprintln!("{warning}");
+                    Ok(Outcome::PrintFail(out))
+                }
+                (_, out) => Ok(out),
+            }
         }
         Command::Add(a) => {
             sweep::sweep_auto(&mut conn, env, cwd, None, cli.project.as_deref())?;

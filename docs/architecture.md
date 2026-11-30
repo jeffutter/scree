@@ -24,6 +24,7 @@ Flat under `src/`, one per concept. Commands are plain functions that take a `&m
 | `order` | `position` placement and sibling ordering |
 | `sweep` | closed-Worktree sweep |
 | `export` | `scree export`: the portable file format ([cli.md](cli.md#export-format)) and the one-transaction read that fills it |
+| `import` | `scree import`: checks an export file and writes it in one transaction, skipping known uuids |
 | `output` | JSON or text decision and rendering |
 | `tui` | `scree tui` (see [tui.md](tui.md)): submodules `mod` (event loop), `state` (pure `update`), `effects` (effect runner), `view` (drawing, help table), `terminal` (panic-safe restore), `widgets`, `theme` |
 | `watch` | database change polling, shared by the TUI and the web UI |

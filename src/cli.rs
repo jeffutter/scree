@@ -519,6 +519,11 @@ pub enum Command {
     Show { id: String },
     /// Write the named tickets and their subtasks, or with --all every ticket of the Project, to stdout as one JSON document
     Export(ExportArgs),
+    /// Load a `scree export` file into the current Project as new tickets, skipping records already in the database; exits 1 when it skipped any
+    Import {
+        /// The export file
+        file: PathBuf,
+    },
     /// List tickets
     List(ListArgs),
     /// Draw the dependency graph of the listed tickets

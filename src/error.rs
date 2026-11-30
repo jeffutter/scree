@@ -27,7 +27,10 @@ pub enum Error {
 /// in step with `Error::exit_code`.
 pub const EXIT_CODES: [(i32, &str); 7] = [
     (0, "ok, including `next` with nothing available"),
-    (1, "generic failure; `skill --check` when stale"),
+    (
+        1,
+        "generic failure; `skill --check` when stale; `import` when it skipped records (the rest were imported)",
+    ),
     (2, "usage error"),
     (3, "not found"),
     (

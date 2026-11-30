@@ -215,6 +215,16 @@ pub fn require_human(who: &Identity) -> Result<()> {
     Ok(())
 }
 
+/// Take the Project's next decision number; it is never handed out again.
+pub(crate) fn next_number(conn: &Connection, project_id: i64) -> Result<i64> {
+    Ok(conn.query_row(
+        "UPDATE projects SET next_decision_number = next_decision_number + 1
+         WHERE id = ?1 RETURNING next_decision_number - 1",
+        [project_id],
+        |r| r.get(0),
+    )?)
+}
+
 /// Create a decision in the ticket's Project and link it to that ticket.
 /// `recommend` is a 1-based option number; the recommendation is stored as
 /// that option's text.
@@ -257,12 +267,7 @@ pub fn add(
         let project_id = ticket_project(tx, row)?;
         // Before the INSERT, so the new decision cannot match itself.
         let hints = similar(tx, project_id, question)?;
-        let number: i64 = tx.query_row(
-            "UPDATE projects SET next_decision_number = next_decision_number + 1
-             WHERE id = ?1 RETURNING next_decision_number - 1",
-            [project_id],
-            |r| r.get(0),
-        )?;
+        let number = next_number(tx, project_id)?;
         tx.execute(
             &format!(
                 "INSERT INTO decisions (project_id, number, question, options, recommendation, created_at, uuid)
@@ -449,18 +454,10 @@ pub fn supersede(conn: &mut Connection, ctx: &Ctx, id: &str, by: &str) -> Result
         if superseded.is_some() {
             return Err(Error::Refused(format!("{id} is already superseded")));
         }
-        let mut at = Some(new);
-        while let Some(n) = at {
-            if n == old {
-                return Err(Error::Refused(format!(
-                    "{id} superseded by {by} would make a cycle"
-                )));
-            }
-            at = tx.query_row(
-                "SELECT superseded_by FROM decisions WHERE id = ?1",
-                [n],
-                |r| r.get(0),
-            )?;
+        if replaced_through(tx, new, old)? {
+            return Err(Error::Refused(format!(
+                "{id} superseded by {by} would make a cycle"
+            )));
         }
         tx.execute(
             "UPDATE decisions SET superseded_by = ?2 WHERE id = ?1",
@@ -468,6 +465,23 @@ pub fn supersede(conn: &mut Connection, ctx: &Ctx, id: &str, by: &str) -> Result
         )?;
         load(tx, old)
     })
+}
+
+/// Whether `target` is `from` or one of the decisions that replace it in turn.
+/// Making `target` superseded by `from` closes a cycle exactly when this holds.
+pub(crate) fn replaced_through(conn: &Connection, from: i64, target: i64) -> Result<bool> {
+    let mut at = Some(from);
+    while let Some(n) = at {
+        if n == target {
+            return Ok(true);
+        }
+        at = conn.query_row(
+            "SELECT superseded_by FROM decisions WHERE id = ?1",
+            [n],
+            |r| r.get(0),
+        )?;
+    }
+    Ok(false)
 }
 
 fn parse_options(json: String, col: usize) -> rusqlite::Result<Vec<String>> {

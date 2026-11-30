@@ -71,7 +71,7 @@ fn ready_first_sql() -> String {
     )
 }
 
-const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
+pub(crate) const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
 
 /// A parsed display id: `SCR-12` has `sub: None`, `SCR-12.3` has `Some(3)`.
 #[derive(Debug, PartialEq, Eq)]
@@ -176,12 +176,7 @@ pub fn add(conn: &mut Connection, scope: &Scope, t: &NewTicket) -> Result<Ticket
                     )));
                 }
             }
-            let number: i64 = tx.query_row(
-                "UPDATE tickets SET next_subtask_number = next_subtask_number + 1
-                 WHERE id = ?1 RETURNING next_subtask_number - 1",
-                [prow],
-                |r| r.get(0),
-            )?;
+            let number = next_subtask_number(tx, prow)?;
             let label = child_label(tx, project_id, &plabel, number)?;
             (project_id, Some(prow), number, worktree, label)
         } else {
@@ -202,20 +197,10 @@ pub fn add(conn: &mut Connection, scope: &Scope, t: &NewTicket) -> Result<Ticket
                     Some(path_str(worktree)?),
                 ),
             };
-            let number: i64 = tx.query_row(
-                "UPDATE projects SET next_ticket_number = next_ticket_number + 1
-                 WHERE id = ?1 RETURNING next_ticket_number - 1",
-                [project.id],
-                |r| r.get(0),
-            )?;
+            let number = next_ticket_number(tx, project.id)?;
             (project.id, None, number, worktree, number.to_string())
         };
-        let position: i64 = tx.query_row(
-            "SELECT coalesce(max(position), 0) + 1000 FROM tickets
-             WHERE project_id = ?1 AND parent_id IS ?2 AND worktree_path IS ?3",
-            params![project_id, parent, worktree],
-            |r| r.get(0),
-        )?;
+        let position = end_position(tx, project_id, parent, worktree.as_deref(), None)?;
         tx.execute(
             &format!(
                 "INSERT INTO tickets (project_id, parent_id, number, label, title, description, plan, status,
@@ -283,22 +268,58 @@ pub(crate) fn resolve(conn: &Connection, id: &str) -> Result<i64> {
 /// a ticket with a plain label `12` is `12.<n>`. A ticket promoted out of
 /// another parent keeps its dotted label, and ids nest two deep, so its
 /// subtasks take a fresh Project number instead.
-fn child_label(tx: &Connection, project_id: i64, parent_label: &str, n: i64) -> Result<String> {
+pub(crate) fn child_label(
+    tx: &Connection,
+    project_id: i64,
+    parent_label: &str,
+    n: i64,
+) -> Result<String> {
     if !parent_label.contains('.') {
         return Ok(format!("{parent_label}.{n}"));
     }
-    let fresh: i64 = tx.query_row(
+    Ok(next_ticket_number(tx, project_id)?.to_string())
+}
+
+/// Take the Project's next ticket number; it is never handed out again.
+pub(crate) fn next_ticket_number(tx: &Connection, project_id: i64) -> Result<i64> {
+    Ok(tx.query_row(
         "UPDATE projects SET next_ticket_number = next_ticket_number + 1
          WHERE id = ?1 RETURNING next_ticket_number - 1",
         [project_id],
         |r| r.get(0),
-    )?;
-    Ok(fresh.to_string())
+    )?)
+}
+
+/// Take the parent's next subtask number; it is never handed out again.
+pub(crate) fn next_subtask_number(tx: &Connection, parent: i64) -> Result<i64> {
+    Ok(tx.query_row(
+        "UPDATE tickets SET next_subtask_number = next_subtask_number + 1
+         WHERE id = ?1 RETURNING next_subtask_number - 1",
+        [parent],
+        |r| r.get(0),
+    )?)
+}
+
+/// The position that puts a ticket last in a sibling set. `moving` is the row
+/// being placed when it is already stored, so it does not count itself.
+pub(crate) fn end_position(
+    tx: &Connection,
+    project_id: i64,
+    parent: Option<i64>,
+    worktree: Option<&str>,
+    moving: Option<i64>,
+) -> Result<i64> {
+    Ok(tx.query_row(
+        "SELECT coalesce(max(position), 0) + 1000 FROM tickets
+         WHERE project_id = ?1 AND parent_id IS ?2 AND worktree_path IS ?3 AND id IS NOT ?4",
+        params![project_id, parent, worktree, moving],
+        |r| r.get(0),
+    )?)
 }
 
 /// Insert `row` blocked-by `blocker` after the Project check. `label` names
 /// the blocker in errors. Idempotent. Does not check for cycles.
-fn insert_edge(tx: &Connection, row: i64, blocker: i64, label: &str) -> Result<()> {
+pub(crate) fn insert_edge(tx: &Connection, row: i64, blocker: i64, label: &str) -> Result<()> {
     let project_of = |r: i64| {
         tx.query_row("SELECT project_id FROM tickets WHERE id = ?1", [r], |x| {
             x.get::<_, i64>(0)
@@ -320,7 +341,7 @@ fn insert_edge(tx: &Connection, row: i64, blocker: i64, label: &str) -> Result<(
 /// edges: explicit dependencies, a parent waiting on each subtask, and a
 /// subtask waiting on its earlier siblings (`start` enforces that order).
 /// A new edge `target` -> `from` closes a cycle exactly when this holds.
-fn waits_for(tx: &Connection, from: i64, target: i64) -> Result<bool> {
+pub(crate) fn waits_for(tx: &Connection, from: i64, target: i64) -> Result<bool> {
     Ok(tx.query_row(
         "WITH RECURSIVE edges(a, b) AS (
              SELECT ticket_id, blocked_by_id FROM dependencies
@@ -1208,13 +1229,7 @@ fn reparent(tx: &Connection, row: i64, change: ParentChange, who: &Identity) -> 
             if old_parent.is_none() {
                 return Err(Error::Refused(format!("{old_id} is already top-level")));
             }
-            let number: i64 = tx.query_row(
-                "UPDATE projects SET next_ticket_number = next_ticket_number + 1
-                 WHERE id = ?1 RETURNING next_ticket_number - 1",
-                [project_id],
-                |r| r.get(0),
-            )?;
-            (None, number, worktree)
+            (None, next_ticket_number(tx, project_id)?, worktree)
         }
         ParentChange::Under(pid) => {
             let prow = resolve(tx, pid)?;
@@ -1259,21 +1274,10 @@ fn reparent(tx: &Connection, row: i64, change: ParentChange, who: &Identity) -> 
                     "{old_id} has subtasks and cannot become a subtask; move or promote its subtasks first"
                 )));
             }
-            let number: i64 = tx.query_row(
-                "UPDATE tickets SET next_subtask_number = next_subtask_number + 1
-                 WHERE id = ?1 RETURNING next_subtask_number - 1",
-                [prow],
-                |r| r.get(0),
-            )?;
-            (Some(prow), number, p_worktree)
+            (Some(prow), next_subtask_number(tx, prow)?, p_worktree)
         }
     };
-    let position: i64 = tx.query_row(
-        "SELECT coalesce(max(position), 0) + 1000 FROM tickets
-         WHERE project_id = ?1 AND parent_id IS ?2 AND worktree_path IS ?3 AND id <> ?4",
-        params![project_id, new_parent, worktree, row],
-        |r| r.get(0),
-    )?;
+    let position = end_position(tx, project_id, new_parent, worktree.as_deref(), Some(row))?;
     tx.execute(
         &format!(
             "UPDATE tickets SET parent_id = ?2, number = ?3, worktree_path = ?4, position = ?5,
@@ -2098,12 +2102,7 @@ pub fn move_tree(conn: &mut Connection, id: &str, target: MoveTarget) -> Result<
                 worktree
             }
         };
-        let position: i64 = tx.query_row(
-            "SELECT coalesce(max(position), 0) + 1000 FROM tickets
-             WHERE project_id = ?1 AND parent_id IS NULL AND worktree_path IS ?2 AND id <> ?3",
-            params![project_id, worktree, row],
-            |r| r.get(0),
-        )?;
+        let position = end_position(tx, project_id, None, worktree.as_deref(), Some(row))?;
         tx.execute(
             &format!(
                 "UPDATE tickets SET worktree_path = ?2, position = ?3, updated_at = {NOW}

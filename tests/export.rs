@@ -6,7 +6,7 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
-use common::{Env, git_cmd};
+use common::{Env, dump, git_cmd};
 use serde_json::Value;
 
 fn env() -> Env {
@@ -209,32 +209,6 @@ fn output_is_json_whatever_the_format_defaults_say() {
         let file: Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(ids(&file), ["LOCAL-1"]);
     }
-}
-
-/// Every row of every table, as text.
-fn dump(db: &Path) -> Vec<String> {
-    let conn = rusqlite::Connection::open(db).unwrap();
-    let tables: Vec<String> = conn
-        .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")
-        .unwrap()
-        .query_map([], |r| r.get(0))
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap();
-    let mut rows = vec![];
-    for table in tables {
-        let mut stmt = conn
-            .prepare(&format!("SELECT * FROM \"{table}\" ORDER BY rowid"))
-            .unwrap();
-        let columns = stmt.column_count();
-        let mut q = stmt.query([]).unwrap();
-        while let Some(r) = q.next().unwrap() {
-            let values: Vec<rusqlite::types::Value> =
-                (0..columns).map(|i| r.get(i).unwrap()).collect();
-            rows.push(format!("{table}: {values:?}"));
-        }
-    }
-    rows
 }
 
 #[test]

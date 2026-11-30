@@ -74,7 +74,7 @@ The display id (`SCR-12`, `SCR-12.3`) is the Key plus the ticket's `label`, whic
 
 ### Stable identity
 
-Ids and numbers are allocated per database, so `SCR-12` or `D-3` cannot name the same record on two machines. Every ticket and every Decision therefore also has a `uuid`: a UUIDv7 assigned at creation and never changed, by edit, re-parent, `move` or sweep. Only `export` prints it. Comments have none.
+Ids and numbers are allocated per database, so `SCR-12` or `D-3` cannot name the same record on two machines. Every ticket and every Decision therefore also has a `uuid`: a UUIDv7 assigned at creation and never changed, by edit, re-parent, `move` or sweep. Only `export` prints it. `import` keeps it on the records it creates and matches on it, skipping any ticket or Decision whose uuid the database already holds. Comments have none.
 
 The column is required and unique. `ALTER TABLE` cannot add `NOT NULL UNIQUE` to a populated table, so a unique index (`tickets_uuid`, `decisions_uuid`) keeps values distinct and a virtual column, `uuid_required`, carries `CHECK (uuid IS NOT NULL)`. That column holds no data.
 
