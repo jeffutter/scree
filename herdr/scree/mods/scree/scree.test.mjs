@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 const src = readFileSync(new URL("./main.js", import.meta.url), "utf8");
 const from = src.indexOf("// --- pure begin ---"), to = src.indexOf("// --- pure end ---");
 assert(from > 0 && to > from, "markers not found in main.js");
-const PURE_NAMES = ["STATUS_ORDER", "criteriaPercent", "groupByStatus", "classifyError", "doneRecent", "chips", "countsLine", "listArgs", "shortClaimer", "applyFilters", "showArgs", "detailModel", "tuiArgv", "COLUMNS", "BOARD_COLUMNS", "OPEN_STATUSES", "LABELS", "boardListArgs", "boardModel", "boardCounts", "projectFolded", "nextBoardFold", "machineLabel", "worktreeLabel", "scopeLabel", "cellVisible", "CELL_LIMIT", "CLOSED_STATUSES", "SETTLEABLE", "COMMANDS", "TRANSITIONS", "transitionsFor", "statusLabel", "isBuilt", "WRITE_FLAGS", "ABANDON_REASON", "statusArgs", "editArgs", "editErrors", "commentEditArgs", "commentErrors", "addArgs", "criteriaLines", "CREATE_STATUSES", "textFlag", "parseScreeError", "SECTIONS", "boardHeadline", "boardColumns", "OPTIONAL_COLUMNS"];
-const { STATUS_ORDER, criteriaPercent, groupByStatus, classifyError, doneRecent, chips, countsLine, listArgs, shortClaimer, applyFilters, showArgs, detailModel, tuiArgv, COLUMNS, BOARD_COLUMNS, OPEN_STATUSES, LABELS, boardListArgs, boardModel, boardCounts, projectFolded, nextBoardFold, machineLabel, worktreeLabel, scopeLabel, cellVisible, CELL_LIMIT, CLOSED_STATUSES, SETTLEABLE, COMMANDS, TRANSITIONS, transitionsFor, statusLabel, isBuilt, WRITE_FLAGS, ABANDON_REASON, statusArgs, editArgs, editErrors, commentEditArgs, commentErrors, addArgs, criteriaLines, CREATE_STATUSES, textFlag, parseScreeError, SECTIONS, boardHeadline, boardColumns, OPTIONAL_COLUMNS } = new Function(
+const PURE_NAMES = ["STATUS_ORDER", "criteriaPercent", "groupByStatus", "classifyError", "doneRecent", "chips", "countsLine", "listArgs", "shortClaimer", "applyFilters", "showArgs", "detailModel", "tuiArgv", "COLUMNS", "BOARD_COLUMNS", "OPEN_STATUSES", "LABELS", "boardListArgs", "boardModel", "boardCounts", "projectFolded", "nextBoardFold", "machineLabel", "worktreeLabel", "scopeLabel", "cellVisible", "CELL_LIMIT", "CLOSED_STATUSES", "SETTLEABLE", "COMMANDS", "TRANSITIONS", "transitionsFor", "statusLabel", "isBuilt", "WRITE_FLAGS", "ABANDON_REASON", "statusArgs", "editArgs", "editErrors", "commentEditArgs", "commentErrors", "addArgs", "criteriaLines", "CREATE_STATUSES", "textFlag", "parseScreeError", "SECTIONS", "boardHeadline", "boardColumns", "OPTIONAL_COLUMNS", "decisionsArgs", "decisionId", "answerArgs", "answerErrors", "indicatorLabel"];
+const { STATUS_ORDER, criteriaPercent, groupByStatus, classifyError, doneRecent, chips, countsLine, listArgs, shortClaimer, applyFilters, showArgs, detailModel, tuiArgv, COLUMNS, BOARD_COLUMNS, OPEN_STATUSES, LABELS, boardListArgs, boardModel, boardCounts, projectFolded, nextBoardFold, machineLabel, worktreeLabel, scopeLabel, cellVisible, CELL_LIMIT, CLOSED_STATUSES, SETTLEABLE, COMMANDS, TRANSITIONS, transitionsFor, statusLabel, isBuilt, WRITE_FLAGS, ABANDON_REASON, statusArgs, editArgs, editErrors, commentEditArgs, commentErrors, addArgs, criteriaLines, CREATE_STATUSES, textFlag, parseScreeError, SECTIONS, boardHeadline, boardColumns, OPTIONAL_COLUMNS, decisionsArgs, decisionId, answerArgs, answerErrors, indicatorLabel } = new Function(
   `${src.slice(from, to)}; return { ${PURE_NAMES.join(", ")} };`)();
 
 // Compile the pure region again with these edits applied, for the mutant runs below. Throws if an
@@ -629,3 +629,129 @@ assert(!isBuilt(["--json", "--role", "human", "comment", "edit", "SCR-1", "7", "
   assert(!mut.isBuilt(mut.commentEditArgs(CT, CC, "new")), "mutant: ungated comment edit is detected");
 }
 console.log("comment edit tests ok");
+
+// Decisions: the queue read and the answer write, pinned argv by argv.
+const DR = { number: 1, id: "D-1", project: { key: "SCR", root: "/r" }, question: "Q?", options: ["a", "b"], recommendation: "a", tickets: [], unblocks: 0 };
+const ANSWER = ["--json", "--role", "human", "decision", "answer"];
+assert.deepEqual(decisionsArgs(), ["--json", "decisions", "--all-projects"]);
+assert(isBuilt(decisionsArgs()), "the queue read passes the gate");
+assert.equal(decisionId(DR), "SCR-D-1", "writes use the qualified id");
+assert.deepEqual(answerArgs(DR, { choice: "accept", text: "ignored", rationale: "" }), [...ANSWER, "--accept", "--", "SCR-D-1"]);
+assert.deepEqual(answerArgs(DR, { choice: { option: 2 } }), [...ANSWER, "--option=2", "--", "SCR-D-1"]);
+assert.deepEqual(answerArgs(DR, { choice: "text", text: " mine " }), [...ANSWER, "--", "SCR-D-1", "mine"]);
+assert.deepEqual(answerArgs(DR, { choice: "accept", rationale: " because " }), [...ANSWER, "--rationale=because", "--accept", "--", "SCR-D-1"]);
+assert.deepEqual(answerArgs(DR, { choice: "text", text: "--force", rationale: "-x" }),
+  [...ANSWER, "--rationale=-x", "--", "SCR-D-1", "--force"], "dash-leading text cannot parse as a flag");
+assert.deepEqual(answerArgs(DR, { choice: "accept", rationale: " - " }), [...ANSWER, "--accept", "--", "SCR-D-1"], "a lone dash rationale means stdin: omitted");
+assert.deepEqual(answerArgs({ number: 3, project: { key: "LOCAL", root: null } }, { choice: "accept" }), [...ANSWER, "--accept", "--", "LOCAL-D-3"]);
+assert(isBuilt(answerArgs(DR, { choice: "accept" })), "answerArgs output passes the gate");
+assert(!isBuilt([...ANSWER, "--accept", "--", "SCR-D-1"]), "a hand-written answer is refused");
+const answerMessages = (row, form) => answerErrors(row, form).map((e) => e.message);
+assert.deepEqual(answerMessages(DR, { choice: null }), ["pick an answer"]);
+for (const text of ["", "  ", "-", undefined]) assert.deepEqual(answerMessages(DR, { choice: "text", text }), ["answer must not be empty"]);
+assert.deepEqual(answerMessages({ ...DR, recommendation: null }, { choice: "accept" }), ["there is no recommendation to accept"]);
+for (const option of [0, 3, 1.5]) assert.deepEqual(answerMessages(DR, { choice: { option } }), [`there is no option ${option}`]);
+for (const form of [{ choice: "accept" }, { choice: { option: 1 } }, { choice: { option: 2 } }, { choice: "text", text: "x" }])
+  assert.deepEqual(answerErrors(DR, form), []);
+assert.equal(indicatorLabel(0), null);
+assert.equal(indicatorLabel(1), "1 decision");
+assert.equal(indicatorLabel(3), "3 decisions");
+
+// The Decision methods, sliced out of the class and run against stubbed host calls.
+{
+  const start = src.indexOf("  queue(on) {"), end = src.indexOf("  renderIndicator(t) {");
+  assert(start > 0 && end > start, "decision methods not found in main.js class body");
+  const values = new Map(), ran = [];
+  let focusedOn = null;
+  const host = {
+    shared: (k) => values.get(k), setShared: (k, v) => { values.set(k, v); },
+    run: (name, args) => ran.push([name, args]), location: () => ({ cwd: "/space", on: focusedOn }),
+    BOARD_VIEW: "scree.boardView", BOARD_JUMP: "scree.boardJump", OPEN_DECISIONS: "scree.openDecisions",
+    decisionsArgs, decisionId, answerArgs, answerErrors,
+  };
+  const Methods = new Function(...Object.keys(host), `"use strict"; return class {${src.slice(start, end)}};`)(...Object.values(host));
+  const state = () => ({ v: "", set_value(x) { this.v = x; }, value() { return this.v; } });
+  const tasks = [];
+  const cx = { notify() {}, spawn(f) { tasks.push(f(cx)); } };
+  const settle = () => Promise.all(tasks.splice(0));
+  const other = { ...DR, number: 2, id: "D-2" };
+  const make = (scree) => {
+    const o = new Methods();
+    Object.assign(o, {
+      queues: new Map(), answers: 0, decision: null, decisionDrafts: new Map(), answerState: state(), rationaleState: state(),
+      viewFocus: { focus() {} }, refreshed: 0, calls: [],
+      refresh() { this.refreshed++; }, writeOpts: (t) => ({ cwd: t.project.root, on: focusedOn }),
+      async scree(argv, opts) { this.calls.push([argv, opts]); return scree(argv); },
+    });
+    o.queues.set("", { rows: [DR, other], error: null });
+    return o;
+  };
+
+  // The indicator leads to the Decisions list.
+  make().showDecisions();
+  assert.equal(values.get("scree.boardView"), "decisions");
+  assert(values.get("scree.boardJump") > 0, "the board is told to drop what covers the list");
+  assert.deepEqual(ran, [["layout.select", { stack: "work-area", child: "scree-board" }]]);
+
+  // An accepted answer leaves the list and the count at once, and drops the draft.
+  let o = make(() => "{}");
+  o.openDecision(DR, cx);
+  assert.equal(o.decision.choice, "accept", "the recommendation is preselected");
+  o.rationaleState.set_value("why"); o.saveAnswerDraft(cx);
+  o.saveAnswer(cx); await settle();
+  assert.deepEqual(o.calls[0], [[...ANSWER, "--rationale=why", "--accept", "--", "SCR-D-1"], { cwd: "/r", on: null }]);
+  assert.deepEqual(o.queue(null).rows.map(decisionId), ["SCR-D-2"]);
+  assert.equal(values.get("scree.openDecisions"), 1);
+  assert.deepEqual([o.decision, o.decisionDrafts.size, o.rationaleState.value(), o.refreshed], [null, 0, "", 1]);
+
+  // A refusal shows scree's message and keeps every typed character.
+  o = make(() => { throw new Error("SCR-D-1 is already decided"); });
+  o.openDecision(DR, cx);
+  o.decision.choice = "text"; o.answerState.set_value("typed"); o.rationaleState.set_value("reason"); o.saveAnswerDraft(cx);
+  o.saveAnswer(cx); await settle();
+  assert.equal(o.decision.error, "SCR-D-1 is already decided");
+  assert.deepEqual([o.decision.saving, o.answerState.value(), o.rationaleState.value()], [false, "typed", "reason"]);
+  assert.equal(o.queue(null).rows.length, 2);
+  // Back keeps the draft for the next visit; Cancel discards it.
+  o.closeDecision(false, cx); o.openDecision(DR, cx);
+  assert.deepEqual([o.decision.choice, o.answerState.value(), o.rationaleState.value()], ["text", "typed", "reason"]);
+  o.closeDecision(true, cx); o.openDecision(DR, cx);
+  assert.deepEqual([o.decision.choice, o.answerState.value(), o.rationaleState.value()], ["accept", "", ""]);
+
+  // An invalid form runs nothing.
+  o = make(() => "{}");
+  o.openDecision({ ...DR, recommendation: null }, cx);
+  o.saveAnswer(cx); await settle();
+  assert.deepEqual([o.calls.length, o.decision.error], [0, "pick an answer"]);
+
+  // A poll follows the queue: a settled Decision is marked gone, its text stays.
+  o = make(() => JSON.stringify({ decisions: [other] }));
+  o.openDecision(DR, cx); o.answerState.set_value("typed");
+  await o.pollDecisions({ on: null }, cx);
+  assert.deepEqual([o.decision.gone, o.answerState.value(), values.get("scree.openDecisions")], [true, "typed", 1]);
+
+  // A poll that began before an accepted answer cannot put the row back.
+  let release;
+  o = make(() => new Promise((r) => { release = r; }));
+  o.queues.set("", { rows: [other], error: null });
+  const stale = o.pollDecisions({ on: null }, cx);
+  o.answers++;
+  release(JSON.stringify({ decisions: [DR, other] })); await stale;
+  assert.deepEqual(o.queue(null).rows.map(decisionId), ["SCR-D-2"]);
+
+  // A transient error keeps the rows and the count; a missing binary clears both.
+  values.set("scree.openDecisions", 2);
+  o = make(() => { throw Object.assign(new Error("database is locked"), { kind: "error" }); });
+  await o.pollDecisions({ on: null }, cx);
+  assert.deepEqual([o.queue(null).rows.length, o.queue(null).error.message, values.get("scree.openDecisions")], [2, "database is locked", 2]);
+  o = make(() => { throw Object.assign(new Error("gone"), { kind: "no-binary" }); });
+  await o.pollDecisions({ on: null }, cx);
+  assert.deepEqual([o.queue(null).rows.length, values.get("scree.openDecisions")], [0, 0]);
+
+  // Only the focused machine's count is published.
+  focusedOn = "box";
+  o = make(() => JSON.stringify({ decisions: [DR] }));
+  await o.pollDecisions({ on: null }, cx);
+  assert.equal(values.get("scree.openDecisions"), 0);
+}
+console.log("decision tests ok");

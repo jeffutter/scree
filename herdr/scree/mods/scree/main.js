@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popup, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { spaces, panes, focused, exec, theme, run, props as layoutProps } from "herdr";
+import { spaces, panes, focused, exec, theme, run, shared, setShared, props as layoutProps } from "herdr";
 
 // Scree pure helpers: no host calls. scree.test.mjs slices the text between the two markers
 // below, so keep this section free of imports and host globals.
@@ -399,16 +399,51 @@ function boardHeadline(counts) {
   ];
   return ordered.map((s) => `${counts[s]} ${s}`).join(", ");
 }
+
+// The queue of open Decisions across every Project. all-projects needs no repo.
+function decisionsArgs() { return build(["--json", "decisions", "--all-projects"]); }
+
+// A queue row's own `id` is unqualified ("D-1") and would resolve against the cwd's Project.
+function decisionId(row) { return `${row.project.key}-D-${row.number}`; }
+
+// What stops an answer from being sent, one {field, message} per problem. `form.choice` is
+// "accept" | {option: n} (1-based) | "text" | null.
+function answerErrors(row, form = {}) {
+  const { choice } = form;
+  const bad = (message) => [{ field: "answer", message }];
+  if (choice === "accept") return row?.recommendation ? [] : bad("there is no recommendation to accept");
+  if (choice === "text") return ["", "-"].includes(String(form.text ?? "").trim()) ? bad("answer must not be empty") : [];
+  if (!choice) return bad("pick an answer");
+  const n = choice.option, count = row?.options?.length ?? 0;
+  return Number.isInteger(n) && n >= 1 && n <= count ? [] : bad(`there is no option ${n}`);
+}
+
+// Answer one Decision; only for a form answerErrors accepts. The rationale is optional, and a blank
+// or lone "-" one is left out because scree reads "-" as stdin. `--rationale=` and `--` keep text
+// that starts with a dash from parsing as a flag.
+function answerArgs(row, { choice, text, rationale } = {}) {
+  const why = String(rationale ?? "").trim();
+  const pick = choice === "accept" ? ["--accept"] : choice === "text" ? [] : [`--option=${choice.option}`];
+  return build([...WRITE_FLAGS, "decision", "answer", ...(why && why !== "-" ? [`--rationale=${why}`] : []), ...pick,
+    "--", decisionId(row), ...(choice === "text" ? [String(text).trim()] : [])]);
+}
+
+// The indicator's text, or null when there is nothing to draw attention to.
+function indicatorLabel(n) { return n > 0 ? `${n} decision${n === 1 ? "" : "s"}` : null; }
 // --- pure end ---
 
-// Scree mod: one mod, two modes via props.view ("panel" | "board"). Data comes only from
-// `scree --json list` through exec; the sqlite file is never opened here.
+// Scree mod: one mod, three modes via props.view ("panel" | "board" | "indicator"). Data comes
+// only from scree's JSON output through exec; the sqlite file is never opened here.
 //
 // The flake's herdr-mod package replaces @scree@ with the store path of the scree it was built
 // with; an unreplaced copy (a plain checkout) fails to exec and falls through to `scree` on PATH.
 const BINS = ["@scree@", "scree"];
 const POLL_MS = 3000;
 const DONE_SHOWN = 5;
+// Values shared between this mod's blocks, and readable by a tabs mod. Herdr persists them.
+const BOARD_VIEW = "scree.boardView"; // the board's tab: "tickets" (default) | "decisions"
+const BOARD_JUMP = "scree.boardJump"; // changes when the board must drop what it has open
+const OPEN_DECISIONS = "scree.openDecisions"; // open Decisions on the focused space's machine
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
@@ -465,7 +500,8 @@ class ScreeError extends Error {
 export default class Scree extends View {
   init(props, cx) {
     // init receives no props for a layout block; the host exposes them through props().
-    this.mode = (props ?? layoutProps())?.view === "board" ? "board" : "panel";
+    const view = (props ?? layoutProps())?.view;
+    this.mode = ["board", "indicator"].includes(view) ? view : "panel";
     this.open = []; this.done = []; this.board = []; this.error = null; this.loaded = false; this.context = null; this.bin = null;
     this.loading = false; this.parked = new Map();
     this.allWorktrees = store.get("allWorktrees", false) === true;
@@ -517,6 +553,20 @@ export default class Scree extends View {
     this.createCrit = TextareaState.new({ placeholder: "One criterion per line" });
     for (const st of [this.createDesc, this.createPlan, this.createCrit]) st.set_auto_grow(3, 10);
     for (const st of [this.createTitle, this.createDesc, this.createPlan, this.createCrit]) st.on("change", (_e, cx) => this.saveCreateDraft(cx));
+    // Decisions. queues maps a machine to {rows, error}: the queue spans every Project, so only the
+    // machine changes it, and moving between spaces of one machine keeps it on screen. this.decision
+    // is {key, on, row, choice, error, saving, gone} while one is open; decisionDrafts keeps the
+    // typed answer under the same key until it is sent or cancelled. answers counts accepted writes.
+    this.queues = new Map(); this.answers = 0;
+    this.decision = null; this.decisionDrafts = new Map();
+    this.answerState = TextareaState.new({ placeholder: "Your answer" });
+    this.rationaleState = TextareaState.new({ placeholder: "Why (optional)" });
+    for (const st of [this.answerState, this.rationaleState]) {
+      st.set_auto_grow(2, 8);
+      st.on("change", (_e, cx) => this.saveAnswerDraft(cx));
+    }
+    this.jump = shared(BOARD_JUMP);
+    this.seenCount = shared(OPEN_DECISIONS);
     this.refresh(cx);
     cx.timer.every(POLL_MS, (cx) => this.refresh(cx));
   }
@@ -559,10 +609,12 @@ export default class Scree extends View {
       this.bin = null;
       this.leaveCreate();
       this.leaveCommentEdit(false);
+      if (this.decision && this.decision.on !== loc.on) this.leaveDecision();
       this.detail = null;
       this.menu = null;
       this.notice = null;
     }
+    if (this.mode === "indicator") return this.refreshIndicator(loc, cx);
     if (!loc.cwd && this.mode !== "board") { this.error = { kind: "no-project" }; this.loaded = true; cx.notify(); return; }
     this.loading = true;
     const args = listArgs(this.allWorktrees, this.showAbandoned);
@@ -571,7 +623,12 @@ export default class Scree extends View {
         if (this.mode === "board") {
           // Two calls on the focused space's machine; all-projects needs no repo, so a missing cwd is fine.
           const bargs = boardListArgs(this.showAbandoned);
-          const [open, done, abandoned] = (await Promise.all([this.scree(bargs.open, loc), this.scree(bargs.done, loc), ...(bargs.abandoned ? [this.scree(bargs.abandoned, loc)] : [])])).map((x) => JSON.parse(x));
+          // The Decisions poll catches its own failure, so a scree without `decisions` still draws tickets.
+          const [lists] = await Promise.all([
+            Promise.all([this.scree(bargs.open, loc), this.scree(bargs.done, loc), ...(bargs.abandoned ? [this.scree(bargs.abandoned, loc)] : [])]),
+            this.pollDecisions(loc, cx),
+          ]);
+          const [open, done, abandoned] = lists.map((x) => JSON.parse(x));
           if (this.key() === context) { this.board = [...(open.tickets ?? []), ...(done.tickets ?? []), ...(abandoned?.tickets ?? [])]; this.error = null; this.loaded = true; }
         } else {
           const [open, done, abandoned] = (await Promise.all([this.scree(args.open, loc), this.scree(args.done, loc), ...(args.abandoned ? [this.scree(args.abandoned, loc)] : [])])).map((x) => JSON.parse(x));
@@ -587,6 +644,16 @@ export default class Scree extends View {
       // Keep an open detail current (new evidence and comments) on every poll.
       // No branch above returns early, so this runs in board mode too.
       if (this.detail && this.key() === context) await this.fetchDetail(this.detail.id, loc, context, cx);
+    });
+  }
+
+  // The indicator needs only the queue: no folder, no ticket lists.
+  refreshIndicator(loc, cx) {
+    this.loading = true;
+    cx.spawn(async (cx) => {
+      await this.pollDecisions(loc, cx);
+      this.loading = false;
+      if (this.refreshQueued) { this.refreshQueued = false; this.refresh(cx); }
     });
   }
 
@@ -646,11 +713,11 @@ export default class Scree extends View {
   }
 
   // Leaves edit mode and empties the widgets. The draft goes too when `discard` (cancel, Back, save).
-  leaveEdit() {
+  leaveEdit(discard = true) {
     if (!this.edit) return;
     const key = this.draftKey(this.edit.base.id);
     this.edit = null;
-    this.drafts.delete(key);
+    if (discard) this.drafts.delete(key);
     for (const st of [this.titleState, this.descState, this.planState]) st.set_value("");
   }
 
@@ -997,6 +1064,202 @@ export default class Scree extends View {
       .child(this.cardMeta(t, k, 0));
   }
 
+  queue(on) { return this.queues.get(on ?? "") ?? null; }
+
+  // Reads one machine's queue. Never throws: a failure is stored beside the last good rows, so a
+  // transient error does not blank the list or the indicator. A read that began before an accepted
+  // answer is dropped, or it would put the answered Decision back.
+  async pollDecisions(loc, cx) {
+    const answers = this.answers;
+    let rows = null, error = null;
+    try { rows = JSON.parse(await this.scree(decisionsArgs(), loc)).decisions ?? []; }
+    catch (e) { error = { kind: e.kind ?? "error", message: String(e.message ?? e) }; }
+    if (answers !== this.answers) return;
+    if (error?.kind === "no-binary") rows = [];
+    this.queues.set(loc.on ?? "", { rows: rows ?? this.queue(loc.on)?.rows ?? [], error });
+    if (rows) this.publishCount(loc.on, rows.length);
+    // An open Decision follows the queue. Once it leaves, the form and its text stay on screen.
+    const d = this.decision;
+    if (d && !error && d.on === loc.on) {
+      const row = rows.find((r) => decisionId(r) === decisionId(d.row));
+      d.row = row ?? d.row; d.gone = !row;
+    }
+    cx.notify();
+  }
+
+  // Every setShared re-renders all mods, so only a change is published, and only for the machine
+  // that is focused now.
+  publishCount(on, n) {
+    if (location().on !== on) return;
+    this.seenCount = n;
+    if (shared(OPEN_DECISIONS) !== n) setShared(OPEN_DECISIONS, n);
+  }
+
+  showDecisions() {
+    setShared(BOARD_VIEW, "decisions");
+    setShared(BOARD_JUMP, Date.now());
+    run("layout.select", { stack: "work-area", child: "scree-board" });
+  }
+
+  decisionKey(on, row) { return JSON.stringify([on, decisionId(row)]); }
+  answerFields() { return { choice: this.decision?.choice, text: this.answerState.value(), rationale: this.rationaleState.value() }; }
+  saveAnswerDraft(cx) {
+    if (!this.decision) return;
+    this.decisionDrafts.set(this.decision.key, this.answerFields());
+    cx.notify();
+  }
+
+  // this.decision is set before any set_value, so the change event files under the right key.
+  openDecision(row, cx) {
+    this.leaveDecision();
+    const on = location().on, key = this.decisionKey(on, row), draft = this.decisionDrafts.get(key);
+    this.decision = { key, on, row, choice: draft?.choice ?? (row.recommendation ? "accept" : null), error: null, saving: false, gone: false };
+    this.answerState.set_value(draft?.text ?? "");
+    this.rationaleState.set_value(draft?.rationale ?? "");
+    this.viewFocus.focus();
+    cx.notify();
+  }
+
+  // Leaves the Decision and empties the widgets. Back and Escape keep the draft; Cancel and a sent
+  // answer discard it.
+  leaveDecision(discard = false) {
+    const d = this.decision;
+    if (!d) return;
+    this.decision = null;
+    if (discard) this.decisionDrafts.delete(d.key);
+    this.answerState.set_value(""); this.rationaleState.set_value("");
+  }
+  closeDecision(discard, cx) { this.leaveDecision(discard); this.viewFocus.focus(); cx.notify(); }
+  // The list, a Decision and a ticket opened from it share one focus handle: a handle focused before
+  // its view is first drawn does not take, and Escape must step back without a click in between.
+  underDecision() { return Boolean(this.decision) && this.boardTab() === "decisions"; }
+
+  // On success the row leaves the list at once. A refusal shows scree's message and touches no
+  // field; the refetch then marks the Decision gone if someone else settled it.
+  saveAnswer(cx) {
+    const d = this.decision;
+    if (!d || d.saving) return;
+    const fields = this.answerFields();
+    const errors = answerErrors(d.row, fields);
+    if (errors.length) { d.error = errors.map((x) => x.message).join("; "); cx.notify(); return; }
+    const args = answerArgs(d.row, fields), opts = this.writeOpts(d.row);
+    d.saving = true; d.error = null; cx.notify();
+    cx.spawn(async (cx) => {
+      try { await this.scree(args, opts); }
+      catch (err) { d.saving = false; d.error = String(err.message ?? err); this.refresh(cx); cx.notify(); return; }
+      this.answers++;
+      this.decisionDrafts.delete(d.key);
+      if (this.decision?.key === d.key) this.closeDecision(true, cx);
+      const q = this.queue(d.on);
+      if (q) {
+        q.rows = q.rows.filter((r) => decisionId(r) !== decisionId(d.row));
+        this.publishCount(d.on, q.rows.length);
+      }
+      this.refresh(cx);
+      cx.notify();
+    });
+  }
+
+  renderIndicator(t) {
+    const label = indicatorLabel(this.queue(location().on)?.rows.length ?? 0);
+    if (!label) return div();
+    return h_flex().id("scree-indicator").flex_none().px(10).py(4).gap(6).items_center().rounded(12).border_1().border_color(t.working)
+      .bg(t.raised).text_color(t.working).text_size(12).font_weight(600).cursor_pointer().hover((s) => s.bg(t.hover))
+      .on_click((_e, cx) => { cx.stop_propagation(); this.showDecisions(); })
+      .child(svg("mods/scree/scree.svg").size(14).flex_none().text_color(t.working))
+      .child(label);
+  }
+
+  boardTab() { return shared(BOARD_VIEW) === "decisions" ? "decisions" : "tickets"; }
+
+  // The board's header, shared by both tabs; `tail` is the dim text after the tab chips.
+  boardHeader(t, tail) {
+    const tab = this.boardTab(), count = this.queue(location().on)?.rows.length;
+    const pick = (v) => (cx) => { setShared(BOARD_VIEW, v); cx.notify(); };
+    return h_flex().flex_none().px(10).py(8).gap(8).items_center().border_b(1).border_color(t.border)
+      .child(svg("mods/scree/scree.svg").size(14).flex_none().text_color(t.muted))
+      .child(div().flex_none().font_weight(600).child("Scree board"))
+      .child(div().id("scree-board-machine").flex_none().px(6).py(1).rounded(4).text_size(11).border_1().border_color(t.border).text_color(t.muted)
+        .child(machineLabel(location().on)))
+      .child(this.chip(t, "scree-tab-tickets", "Tickets", tab === "tickets", pick("tickets")))
+      .child(this.chip(t, "scree-tab-decisions", count === undefined ? "Decisions" : `Decisions (${count})`, tab === "decisions", pick("decisions")))
+      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(tail));
+  }
+
+  renderDecisions(t) {
+    const q = this.queue(location().on), rows = q?.rows ?? [];
+    const items = rows.map((r) => v_flex().id(`scree-decision-${decisionId(r)}`).px(10).py(6).gap(2).border_b(1).border_color(t.border).cursor_pointer()
+      .hover((s) => s.bg(t.hover)).on_click((_e, cx) => { cx.stop_propagation(); this.openDecision(r, cx); })
+      .child(h_flex().gap(8).items_center().text_size(11).text_color(t.dim)
+        .child(div().flex_none().font_family("monospace").child(decisionId(r)))
+        .child(div().flex_none().text_color(t.muted).child(r.project.key))
+        .child(div().flex_none().child(`unblocks ${r.unblocks}`))
+        .child(div().flex_1().min_w(0).truncate().font_family("monospace").child((r.tickets ?? []).join(", "))))
+      .child(div().min_w(0).text_size(13).child(r.question)));
+    const line = (text, color) => div().p(10).text_color(color).child(text);
+    let body;
+    if (!q) body = [line("Loading...", t.dim)];
+    else body = [
+      ...(q.error ? [line(q.error.message, t.blocked)] : []),
+      ...(items.length ? items : q.error ? [] : [line("No open decisions", t.dim)]),
+    ];
+    return v_flex().id("scree-decisions").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
+      .track_focus(this.viewFocus).on_key_down((e, cx) => this.onEscape(e, cx)).on_click((_e, cx) => this.onViewClick(cx))
+      .child(this.boardHeader(t, "Open decisions, all projects"))
+      .child(v_flex().id("scree-body-decisions").flex_1().min_h(0).overflow_y_scroll().children(body));
+  }
+
+  answerForm(t) {
+    const d = this.decision, k = formKit(t), r = d.row;
+    const choices = [
+      ...(r.recommendation ? [["accept", "scree-answer-accept", "Accept recommendation"]] : []),
+      ...(r.options ?? []).map((o, i) => [{ option: i + 1 }, `scree-answer-option-${i + 1}`, `${i + 1}. ${o}`]),
+      ["text", "scree-answer-text", "Own answer"],
+    ];
+    const picked = JSON.stringify(d.choice);
+    const rows = choices.map(([value, id, label]) => {
+      const on = JSON.stringify(value) === picked;
+      return h_flex().id(id).gap(8).items_start().px(8).py(5).rounded(6).text_size(12).border_1().cursor_pointer()
+        .border_color(on ? t.accent : t.border).bg(on ? t.selected : t.background).hover((s) => s.bg(on ? t.selected : t.hover))
+        .on_click((_e, cx) => { cx.stop_propagation(); d.choice = value; this.saveAnswerDraft(cx); })
+        .child(div().flex_none().w(12).child(on ? "\u25cf" : "\u25cb"))
+        .child(div().flex_1().min_w(0).child(label));
+    });
+    return v_flex().id("scree-answer-form").px(12).py(10).gap(14)
+      .child(k.field("Answer", v_flex().gap(6).children(rows)
+        .when(d.choice === "text", (el) => el.child(k.box(Textarea.new(this.answerState))))))
+      .child(k.field("Rationale", k.box(Textarea.new(this.rationaleState)), "optional"))
+      .when(Boolean(d.error), (el) => el.child(k.error("scree-answer-error", d.error)));
+  }
+
+  renderDecision(t) {
+    const d = this.decision, r = d.row;
+    const back = div().id("scree-decision-back").flex_none().px(8).py(2).rounded(6).text_size(11).border_1().border_color(t.border)
+      .text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.closeDecision(false, cx)).child("\u2190 Back");
+    const header = h_flex().flex_none().px(10).py(8).gap(8).items_center().border_b(1).border_color(t.border)
+      .child(back)
+      .child(div().flex_none().font_family("monospace").text_size(11).text_color(t.dim).child(decisionId(r)))
+      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(r.project.root ?? "local"));
+    // The queue row names only ids; title and status come from the board's tickets where listed.
+    const linked = (r.tickets ?? []).map((id) => {
+      const k = this.board.find((x) => x.id === id);
+      return this.refRow(t, { id, status: k?.status ?? "", title: k?.title ?? "" });
+    });
+    const body = [
+      d.gone ? div().id("scree-decision-gone").px(12).py(6).text_color(t.blocked).child("No longer open") : null,
+      this.detailSection(t, "Question", [div().text_size(13).child(r.question)]),
+      this.detailSection(t, "Recommendation", r.recommendation ? [div().text_size(12).child(r.recommendation)] : []),
+      this.detailSection(t, "Linked tickets", linked),
+      this.answerForm(t),
+    ].filter(Boolean);
+    return v_flex().id("scree-decision").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
+      .track_focus(this.viewFocus)
+      .on_key_down((e, cx) => { if (e.key === "escape") { cx.stop_propagation(); this.closeDecision(false, cx); } })
+      .child(header)
+      .child(v_flex().id("scree-body-decision").flex_1().min_h(0).overflow_y_scroll().children(body))
+      .child(formKit(t).footer("scree-answer-save", d.saving ? "Saving..." : "Answer", (cx) => this.saveAnswer(cx), "scree-answer-cancel", (cx) => this.closeDecision(true, cx)));
+  }
+
   // Builds the board model, mapping a throw from the pure builders onto the error shape a failed
   // poll uses so renderBoard draws a state line instead of the pane dying. Render must not write
   // this.error (the next poll would clear it anyway), so the error is returned, not stored.
@@ -1015,13 +1278,7 @@ export default class Scree extends View {
     const COL_W = 220;
     const columns = boardColumns(this.showAbandoned);
     const fatal = this.error && ["no-binary"].includes(this.error.kind);
-    const header = h_flex().flex_none().px(10).py(8).gap(8).items_center().border_b(1).border_color(t.border)
-      .child(svg("mods/scree/scree.svg").size(14).flex_none().text_color(t.muted))
-      .child(div().font_weight(600).child("Scree board"))
-      .child(div().id("scree-board-machine").flex_none().px(6).py(1).rounded(4).text_size(11).border_1().border_color(t.border).text_color(t.muted)
-        .child(machineLabel(location().on)))
-      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim)
-        .child(fatal || viewError ? "" : boardHeadline(counts)));
+    const header = this.boardHeader(t, fatal || viewError ? "" : boardHeadline(counts));
     const colHeader = h_flex().flex_none().gap(8).px(10).py(5).border_b(1).border_color(t.border).text_size(12).text_color(t.muted)
       .child(div().w(90).flex_none())
       .children(columns.map((c) => div().w(COL_W).flex_none().child(`${LABELS[c]} (${counts[c]})`)));
@@ -1135,6 +1392,7 @@ export default class Scree extends View {
 
   renderDetail(t) {
     const d = this.detail, m = d.data;
+    const handle = this.underDecision() ? this.viewFocus : this.editHandle;
     const back = div().id("scree-back").flex_none().px(8).py(2).rounded(6).text_size(11).border_1().border_color(t.border)
       .text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => (this.edit ? this.cancelEdit(cx) : this.closeDetail(cx))).child("← Back");
     const header = h_flex().flex_none().px(10).py(8).gap(8).items_center().border_b(1).border_color(t.border)
@@ -1175,13 +1433,14 @@ export default class Scree extends View {
       ].filter(Boolean);
     }
     return v_flex().id("scree-detail").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
-      .track_focus(this.editHandle)
+      .track_focus(handle)
       .on_key_down((e, cx) => {
         if (e.key !== "escape") return;
         cx.stop_propagation();
-        if (this.commentEdit) this.cancelCommentEdit(cx); else if (this.edit) this.cancelEdit(cx); else this.closeWindow();
+        if (this.commentEdit) this.cancelCommentEdit(cx); else if (this.edit) this.cancelEdit(cx);
+        else if (this.underDecision()) this.closeDetail(cx); else this.closeWindow();
       })
-      .on_click((_e, cx) => { this.editHandle.focus(); this.dismissMenu(cx); })
+      .on_click((_e, cx) => { handle.focus(); this.dismissMenu(cx); })
       .child(header)
       .when(this.notice, (el) => el.child(this.noticeStrip(t)))
       .child(v_flex().id("scree-body-detail").flex_1().min_h(0).overflow_y_scroll().children(body))
@@ -1191,8 +1450,20 @@ export default class Scree extends View {
   render(cx) {
     if (this.key() !== this.context) this.refresh(cx);
     const t = theme();
+    if (this.mode === "indicator") {
+      // Another block published a new count (an answer was sent): refetch now, not on the next tick.
+      if (shared(OPEN_DECISIONS) !== this.seenCount) { this.seenCount = shared(OPEN_DECISIONS); this.refresh(cx); }
+      return this.renderIndicator(t);
+    }
+    // The indicator (or a tabs button) asked for the Decisions list: drop what covers it, keeping drafts.
+    if (this.mode === "board" && shared(BOARD_JUMP) !== this.jump) {
+      this.jump = shared(BOARD_JUMP);
+      this.leaveEdit(false); this.leaveCommentEdit(false); this.leaveCreate(); this.leaveDecision();
+      this.detail = null; this.menu = null; this.notice = null;
+    }
     if (this.create) return this.renderCreate(t);
     if (this.detail) return this.renderDetail(t);
+    if (this.mode === "board" && this.boardTab() === "decisions") return this.decision ? this.renderDecision(t) : this.renderDecisions(t);
     const filtered = applyFilters(this.open, this.filters()), filteredDone = applyFilters(this.done, this.filters());
     let state = this.stateLine();
     if (!state && !filtered.length && !filteredDone.length && !(this.showAbandoned && this.abandoned.length)) state = "No tickets match the filters";
