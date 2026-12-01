@@ -8,7 +8,9 @@ Everything runs on your machine. Scree is one binary with one SQLite file. It ha
 
 A silent tour in a little over two minutes: Claude Code, the command line, worktrees, decisions, the terminal UI and Herdr.
 
-[Watch the demo](demo/video/exports/scree-demo.mp4). It is recorded from the real binary and composed by the scripts in [`demo/`](demo/README.md).
+https://github.com/user-attachments/assets/ea594bf9-9287-48bd-af8b-b096d6b8a83e
+
+Recorded from the real binary and composed by the scripts in [`demo/`](demo/README.md).
 
 ## Install
 
