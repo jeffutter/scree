@@ -201,14 +201,14 @@ pub fn render_banner(
     theme: &Theme,
 ) {
     let warn = if theme.unicode { "\u{26a0}" } else { "!!" };
-    let d = if decisions == 1 {
-        "DECISION"
+    let (d, need) = if decisions == 1 {
+        ("DECISION", "NEEDS")
     } else {
-        "DECISIONS"
+        ("DECISIONS", "NEED")
     };
     let t = if tickets == 1 { "ticket" } else { "tickets" };
     let text = format!(
-        " {warn}  {decisions} OPEN {d} NEED A HUMAN ANSWER - blocking {tickets} {t} - press W to answer "
+        " {warn}  {decisions} OPEN {d} {need} A HUMAN ANSWER - blocking {tickets} {t} - press W to answer "
     );
     let mut style = Style::new().add_modifier(Modifier::BOLD | Modifier::REVERSED);
     if theme.color {
@@ -395,6 +395,18 @@ mod tests {
         );
         // Too narrow even for the kept ones: help still shows, first.
         assert!(footer(10, &hints).starts_with("[?] help"));
+    }
+
+    #[test]
+    fn banner_verb_agrees_with_the_count() {
+        let banner = |decisions| {
+            let area = Rect::new(0, 0, 100, 1);
+            let mut buf = Buffer::empty(area);
+            render_banner(&mut buf, area, decisions, 1, &Theme::default());
+            buf.content().iter().map(|c| c.symbol()).collect::<String>()
+        };
+        assert!(banner(1).contains("1 OPEN DECISION NEEDS A HUMAN ANSWER"));
+        assert!(banner(2).contains("2 OPEN DECISIONS NEED A HUMAN ANSWER"));
     }
 
     #[test]

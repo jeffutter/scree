@@ -1882,14 +1882,14 @@ mod tests {
         assert!(
             !render(&mut s, 90, 24)
                 .iter()
-                .any(|r| r.contains("NEED A HUMAN ANSWER"))
+                .any(|r| r.contains("A HUMAN ANSWER"))
         );
         s.view = View::Board;
         crate::tui::state::update(&mut s, Event::DecisionsLoaded(Ok(vec![])));
         assert!(
             !render(&mut s, 90, 24)
                 .iter()
-                .any(|r| r.contains("NEED A HUMAN ANSWER"))
+                .any(|r| r.contains("A HUMAN ANSWER"))
         );
     }
 
