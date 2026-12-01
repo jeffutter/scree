@@ -30,14 +30,14 @@ Install it into your profile:
 nix profile install github:jeffutter/scree
 ```
 
-Or add it to a flake. Add `scree.url = "github:jeffutter/scree";` to your inputs, then use `inputs.scree.packages.${system}.default` in `environment.systemPackages` or `home.packages`. To pin a release, use `github:jeffutter/scree/v0.7.0`.
+Or add it to a flake. Add `scree.url = "github:jeffutter/scree";` to your inputs, then use `inputs.scree.packages.${system}.default` in `environment.systemPackages` or `home.packages`. To pin a release, use `github:jeffutter/scree/v0.8.0`.
 
 ### From a GitHub release
 
 Each [release](https://github.com/jeffutter/scree/releases) has a tarball and a `.sha256` file per platform. Download both, verify, and put `scree` on your `PATH`:
 
 ```sh
-VERSION=v0.7.0
+VERSION=v0.8.0
 PLATFORM=macos-aarch64    # or linux-x86_64
 gh release download "$VERSION" -R jeffutter/scree -p "scree-$VERSION-$PLATFORM.*"
 shasum -a 256 -c "scree-$VERSION-$PLATFORM.sha256"
