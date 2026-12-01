@@ -10,18 +10,10 @@ on:
       - '**/Cargo.lock'
   pull_request:
 
+permissions:
+  contents: read
+  checks: write
+
 jobs:
   audit:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      checks: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: rustsec/audit-check@v2
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+    uses: jeffutter/belay/.github/workflows/rust-audit.yml@ecaa7f7e1b9dbaa1f51eb75438d615bd4ea20454

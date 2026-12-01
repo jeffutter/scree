@@ -14,8 +14,8 @@ use std::path::Path;
 use rusqlite::{Params, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
 
-use crate::cli::ScopeArgs;
 use crate::error::{Error, Result};
+use crate::scope::ScopeSel;
 use crate::ticket;
 
 /// Bumped when a reader of the previous version would misread a file.
@@ -26,7 +26,7 @@ pub enum Selection<'a> {
     /// These display ids, each top-level ticket with all its subtasks.
     Ids(&'a [String]),
     /// Every ticket of the Project the scope names, whatever its Worktree.
-    All(&'a ScopeArgs),
+    All(&'a ScopeSel),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -191,7 +191,7 @@ fn named_rows(tx: &Transaction, ids: &[String]) -> Result<Vec<i64>> {
 }
 
 /// Every ticket of the scope's Project, in file order.
-fn project_rows(tx: &Transaction, cwd: &Path, scope: &ScopeArgs) -> Result<Vec<i64>> {
+fn project_rows(tx: &Transaction, cwd: &Path, scope: &ScopeSel) -> Result<Vec<i64>> {
     let Some(Some(project)) = ticket::scope_project(tx, cwd, scope)? else {
         return Err(Error::NotFound(
             "no Project for this repository: it has no tickets to export".into(),

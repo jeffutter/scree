@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 
 use crate::error::Result;
 
@@ -28,8 +28,7 @@ pub fn spawn_with(
     stop: Arc<AtomicBool>,
     mut on_change: impl FnMut() -> bool + Send + 'static,
 ) -> Result<JoinHandle<()>> {
-    let conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    conn.busy_timeout(Duration::from_millis(5000))?;
+    let conn = crate::db::open_read_only(&path)?;
     // Seed before returning so a write between startup and the first poll is seen.
     let mut last = data_version(&conn)?;
     Ok(thread::spawn(move || {

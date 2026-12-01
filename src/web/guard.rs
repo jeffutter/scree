@@ -76,6 +76,10 @@ pub fn check(headers: &HeaderMap, method: &Method, rule: &HostRule) -> Result<()
     Ok(())
 }
 
+#[allow(
+    clippy::disallowed_macros,
+    reason = "web kept as is: the per-request log line goes to stderr"
+)]
 pub async fn guard(State(rule): State<Arc<HostRule>>, req: Request, next: Next) -> Response {
     let method = req.method().clone();
     let route = req.uri().path().to_string();

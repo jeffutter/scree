@@ -1,39 +1,313 @@
 use std::fmt::Write;
 
-use serde::Serialize;
+use belay_core::{Render, Report, Status as Exit, Style, Warning};
 
 use crate::cli::Status;
-use crate::error::{Error, Result};
-use crate::identity::{Env, Role};
-use crate::model::{DecidedResult, DecisionDetail, DecisionsResult, ListResult, TicketDetail};
+use crate::graph::{self, Graph};
+use crate::identity::Env;
+use crate::model::{
+    DecidedResult, DecisionDetail, DecisionsResult, ListResult, NextResult, TicketDetail,
+};
+use crate::streams::{self, Streams};
+use crate::{export, import, sweep, web};
 
-pub fn to_json<T: Serialize>(value: &T) -> Result<String> {
-    serde_json::to_string(value).map_err(|e| Error::Other(e.to_string()))
+macro_rules! render_raw {
+    ($ty:ty) => {
+        impl Render for $ty {
+            fn json(&self) -> serde_json::Result<String> {
+                Ok(String::new())
+            }
+            fn text(&self, _: &Style) -> String {
+                String::new()
+            }
+            fn raw(&self) -> Option<&[u8]> {
+                Some(&self.0)
+            }
+        }
+    };
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Format {
-    Json,
-    Text,
-}
+/// A finished command's result, whichever type it is. `main` hands it to
+/// belay, which picks the format and writes it.
+pub struct Reply(Box<dyn Render>);
 
-/// An explicit flag wins, then `SCREE_FORMAT` (`json` or `text`), then text
-/// only for a human on a terminal. Everything else is JSON.
-pub fn decide_format(json: bool, text: bool, role: Role, env: &Env) -> Result<Format> {
-    match (json, text) {
-        (true, true) => return Err(Error::Usage("--json and --text conflict".into())),
-        (true, false) => return Ok(Format::Json),
-        (false, true) => return Ok(Format::Text),
-        _ => {}
+impl Reply {
+    pub fn new<T: Render + 'static>(result: T) -> Self {
+        Reply(Box::new(result))
     }
-    match env.get("SCREE_FORMAT") {
-        Some("json") => Ok(Format::Json),
-        Some("text") => Ok(Format::Text),
-        Some(other) => Err(Error::Usage(format!(
-            "SCREE_FORMAT must be json or text, got {other:?}"
-        ))),
-        None if role == Role::Human && env.stdout_tty => Ok(Format::Text),
-        None => Ok(Format::Json),
+
+    /// A command that prints nothing (`tui`, `web`).
+    pub fn quiet() -> Self {
+        Self::new(Raw(Vec::new()))
+    }
+
+    /// Text written as it is in both formats, followed by a newline.
+    pub fn raw_line(text: &str) -> Self {
+        Self::new(Raw(format!("{text}\n").into_bytes()))
+    }
+
+    /// Like [`Reply::raw_line`], and the command ends with status 1.
+    pub fn raw_line_failing(text: &str) -> Self {
+        Self::new(RawFailing(Raw(format!("{text}\n").into_bytes())))
+    }
+}
+
+impl Report for Reply {
+    fn status(&self) -> Exit {
+        self.0.status()
+    }
+    fn warnings(&self) -> &[Warning] {
+        self.0.warnings()
+    }
+}
+
+impl Render for Reply {
+    fn json(&self) -> serde_json::Result<String> {
+        self.0.json()
+    }
+    fn text(&self, style: &Style) -> String {
+        self.0.text(style)
+    }
+    fn raw(&self) -> Option<&[u8]> {
+        self.0.raw()
+    }
+}
+
+/// Bytes written unchanged in both formats.
+#[derive(belay_core::Report)]
+#[report(done)]
+struct Raw(Vec<u8>);
+
+render_raw!(Raw);
+
+struct RawFailing(Raw);
+
+impl Report for RawFailing {
+    fn status(&self) -> Exit {
+        Exit::Findings
+    }
+    fn warnings(&self) -> &[Warning] {
+        &[]
+    }
+}
+
+impl Render for RawFailing {
+    fn json(&self) -> serde_json::Result<String> {
+        self.0.json()
+    }
+    fn text(&self, style: &Style) -> String {
+        self.0.text(style)
+    }
+    fn raw(&self) -> Option<&[u8]> {
+        self.0.raw()
+    }
+}
+
+/// Text output that is empty is still a line: the old output printed it with
+/// `println!`.
+fn line(text: String) -> String {
+    if text.is_empty() { "\n".into() } else { text }
+}
+
+/// `Render` for a result that serializes to its JSON and has a text view.
+macro_rules! render {
+    ($ty:ty, |$v:ident, $style:ident| $text:expr) => {
+        impl Render for $ty {
+            fn json(&self) -> serde_json::Result<String> {
+                serde_json::to_string(self)
+            }
+            fn text(&self, $style: &Style) -> String {
+                let $v = self;
+                line($text)
+            }
+            fn raw(&self) -> Option<&[u8]> {
+                None
+            }
+        }
+    };
+}
+
+render!(TicketDetail, |d, _s| render_text_ticket(d));
+render!(ListResult, |l, s| render_text_list(l, s.color));
+render!(DecisionDetail, |d, _s| render_text_decision(d));
+render!(DecisionsResult, |q, _s| render_text_decisions(q));
+render!(DecidedResult, |q, _s| render_text_decided(q));
+render!(web::control::Reply, |v, _s| v.0.app.url.clone());
+
+// `export` has one format, JSON, whatever the terminal.
+render!(export::ExportFile, |f, _s| serde_json::to_string(f)
+    .unwrap_or_default());
+
+render!(NextResult, |r, s| {
+    let mut text = render_text_list(&r.list, s.color);
+    let mut note = |n: String| {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&n);
+    };
+    if r.human_pending > 0 {
+        note(format!(
+            "{} ticket(s) for a human not shown",
+            r.human_pending
+        ));
+    }
+    if let Some(n) = r.blocked_pending
+        && n > 0
+    {
+        note(format!("{n} ticket(s) waiting on blockers"));
+    }
+    text
+});
+
+/// A graph with whether its text view draws with Unicode.
+pub struct GraphOut {
+    pub graph: Graph,
+    pub unicode: bool,
+}
+
+/// A stream plan with whether its text view draws with Unicode.
+pub struct StreamsOut {
+    pub streams: Streams,
+    pub unicode: bool,
+}
+
+/// What `import` did. Skipped records are a warning and end the command with
+/// status 1.
+pub struct ImportOut {
+    pub report: import::Report,
+    warnings: Vec<Warning>,
+}
+
+impl ImportOut {
+    pub fn new(report: import::Report) -> Self {
+        let warnings = report.warning().into_iter().map(Warning).collect();
+        ImportOut { report, warnings }
+    }
+}
+
+/// What `project relink` changed, as the JSON it prints.
+pub struct RelinkOut(pub serde_json::Value);
+
+/// `sweep` ends with status 1 when it skipped a Project.
+pub struct SweepOut(pub sweep::Report);
+
+macro_rules! done {
+    ($($ty:ty),*) => {$(
+        impl Report for $ty {
+            fn status(&self) -> Exit { Exit::Done }
+            fn warnings(&self) -> &[Warning] { &[] }
+        }
+    )*};
+}
+done!(
+    TicketDetail,
+    ListResult,
+    NextResult,
+    DecisionDetail,
+    DecisionsResult,
+    DecidedResult
+);
+done!(
+    web::control::Reply,
+    export::ExportFile,
+    GraphOut,
+    StreamsOut,
+    RelinkOut
+);
+
+impl Report for ImportOut {
+    fn status(&self) -> Exit {
+        if self.report.skipped.is_empty() {
+            Exit::Done
+        } else {
+            Exit::Findings
+        }
+    }
+    fn warnings(&self) -> &[Warning] {
+        &self.warnings
+    }
+}
+
+impl Report for SweepOut {
+    fn status(&self) -> Exit {
+        if self.0.is_clean() {
+            Exit::Done
+        } else {
+            Exit::Findings
+        }
+    }
+    fn warnings(&self) -> &[Warning] {
+        &[]
+    }
+}
+
+impl Render for GraphOut {
+    fn json(&self) -> serde_json::Result<String> {
+        serde_json::to_string(&self.graph)
+    }
+    fn text(&self, style: &Style) -> String {
+        line(graph::render_text(&self.graph, self.unicode, style.color))
+    }
+    fn raw(&self) -> Option<&[u8]> {
+        None
+    }
+}
+
+impl Render for StreamsOut {
+    fn json(&self) -> serde_json::Result<String> {
+        serde_json::to_string(&self.streams)
+    }
+    fn text(&self, style: &Style) -> String {
+        line(streams::render_text(
+            &self.streams,
+            self.unicode,
+            style.color,
+        ))
+    }
+    fn raw(&self) -> Option<&[u8]> {
+        None
+    }
+}
+
+impl Render for ImportOut {
+    fn json(&self) -> serde_json::Result<String> {
+        serde_json::to_string(&self.report)
+    }
+    fn text(&self, _: &Style) -> String {
+        line(self.report.render_text())
+    }
+    fn raw(&self) -> Option<&[u8]> {
+        None
+    }
+}
+
+impl Render for SweepOut {
+    fn json(&self) -> serde_json::Result<String> {
+        serde_json::to_string(&self.0.to_json())
+    }
+    fn text(&self, _: &Style) -> String {
+        line(self.0.render_text())
+    }
+    fn raw(&self) -> Option<&[u8]> {
+        None
+    }
+}
+
+impl Render for RelinkOut {
+    fn json(&self) -> serde_json::Result<String> {
+        serde_json::to_string(&self.0)
+    }
+    fn text(&self, _: &Style) -> String {
+        let p = &self.0["project"];
+        line(format!(
+            "{}  {}",
+            p["key"].as_str().unwrap_or(""),
+            p["root_path"].as_str().unwrap_or("")
+        ))
+    }
+    fn raw(&self) -> Option<&[u8]> {
+        None
     }
 }
 
@@ -340,30 +614,6 @@ mod tests {
             stdin_tty: stdout_tty,
             stdout_tty,
         }
-    }
-
-    #[test]
-    fn format_decision() {
-        let tty = env(&[], true);
-        let pipe = env(&[], false);
-        let f = |j, t, r, e: &Env| decide_format(j, t, r, e).unwrap();
-        assert_eq!(f(false, false, Role::Human, &tty), Format::Text);
-        assert_eq!(f(false, false, Role::Human, &pipe), Format::Json);
-        assert_eq!(f(false, false, Role::Agent, &tty), Format::Json);
-        assert_eq!(f(true, false, Role::Human, &tty), Format::Json);
-        assert_eq!(f(false, true, Role::Agent, &pipe), Format::Text);
-        let e = env(&[("SCREE_FORMAT", "text")], false);
-        assert_eq!(f(false, false, Role::Agent, &e), Format::Text);
-        assert_eq!(f(true, false, Role::Agent, &e), Format::Json);
-        let e = env(&[("SCREE_FORMAT", "yaml")], false);
-        assert!(matches!(
-            decide_format(false, false, Role::Agent, &e),
-            Err(Error::Usage(_))
-        ));
-        assert!(matches!(
-            decide_format(true, true, Role::Agent, &pipe),
-            Err(Error::Usage(_))
-        ));
     }
 
     #[test]

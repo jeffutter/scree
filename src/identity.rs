@@ -29,6 +29,10 @@ pub struct Env {
 }
 
 impl Env {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the one place the process environment and tty state are read; everything else takes an Env"
+    )]
     pub fn from_process() -> Self {
         use std::io::IsTerminal;
         Env {

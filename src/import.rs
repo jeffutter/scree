@@ -115,12 +115,13 @@ impl Report {
         lines.join("\n")
     }
 
-    /// The stderr block for a run that skipped records, which also exits 1.
+    /// The warning for a run that skipped records, which also exits 1. belay
+    /// writes the `warning: ` prefix.
     pub fn warning(&self) -> Option<String> {
         if self.skipped.is_empty() {
             return None;
         }
-        let mut out = format!("warning: import skipped {} record(s)", self.skipped.len());
+        let mut out = format!("import skipped {} record(s)", self.skipped.len());
         for s in &self.skipped {
             out.push_str("\n  ");
             out.push_str(&s.line());
@@ -131,22 +132,24 @@ impl Report {
 
 /// Parse and check an export file. Every problem is a usage error, so that
 /// nothing wrong with the file reaches the database.
-pub fn read(path: &Path) -> Result<ExportFile> {
-    let bad = |why: String| Error::Usage(format!("cannot import {}: {why}", path.display()));
-    let text = std::fs::read_to_string(path).map_err(|e| bad(e.to_string()))?;
+///
+/// `text` is the file's content, read by the caller; `name` is only for
+/// error messages.
+pub fn parse(text: &str, name: &str) -> Result<ExportFile> {
+    let bad = |why: String| Error::Usage(format!("cannot import {name}: {why}"));
     // The version first: another version may not parse as this one at all.
     #[derive(Deserialize)]
     struct Version {
         format_version: u32,
     }
-    let version: Version = serde_json::from_str(&text).map_err(|e| bad(e.to_string()))?;
+    let version: Version = serde_json::from_str(text).map_err(|e| bad(e.to_string()))?;
     if version.format_version != FORMAT_VERSION {
         return Err(bad(format!(
             "it has format version {}, and this scree reads version {FORMAT_VERSION}",
             version.format_version
         )));
     }
-    let file: ExportFile = serde_json::from_str(&text).map_err(|e| bad(e.to_string()))?;
+    let file: ExportFile = serde_json::from_str(text).map_err(|e| bad(e.to_string()))?;
     validate(&file).map_err(bad)?;
     Ok(file)
 }

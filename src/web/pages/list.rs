@@ -11,7 +11,7 @@ use clap::ValueEnum;
 use maud::{Markup, html};
 use rusqlite::Connection;
 
-use crate::cli::{ForWho, ListArgs, Status};
+use crate::cli::{ForWho, Status};
 use crate::error::{Error, Result};
 use crate::identity::{Identity, Role};
 use crate::ticket::{self, ScopeFilter};
@@ -116,8 +116,8 @@ impl ListQuery {
         self.limit.unwrap_or(FIRST_RENDER_ROWS)
     }
 
-    fn args(&self) -> ListArgs {
-        ListArgs {
+    fn args(&self) -> ticket::ListRequest {
+        ticket::ListRequest {
             status: self.statuses.clone(),
             for_who: self.for_who,
             limit: Some(u32::try_from(self.limit()).unwrap_or(u32::MAX)),
@@ -127,7 +127,7 @@ impl ListQuery {
             stale: self.stale,
             older_than: self.older_than.clone(),
             search: (!self.q.is_empty()).then(|| self.q.clone()),
-            ..ListArgs::default()
+            ..ticket::ListRequest::default()
         }
     }
 
@@ -209,10 +209,10 @@ pub fn region(conn: &Connection, scope: &Scope, q: &ListQuery) -> Result<Markup>
         .max(tickets.len());
 
     let body = if tickets.is_empty() {
-        let everything = ListArgs {
+        let everything = ticket::ListRequest {
             status: Status::ALL.to_vec(),
             archived: true,
-            ..ListArgs::default()
+            ..ticket::ListRequest::default()
         };
         let any = ticket::count_in(conn, &scope.filter, &everything, &who)? > 0;
         if any {

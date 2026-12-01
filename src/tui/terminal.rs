@@ -1,6 +1,11 @@
 //! Raw mode, the alternate screen and mouse capture, always undone: by Drop on
 //! a normal or error exit, and by a panic hook before the panic message prints.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "this module owns the terminal: raw mode, alternate screen and mouse capture are written to stdout"
+)]
+
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 

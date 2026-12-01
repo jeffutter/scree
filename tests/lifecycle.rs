@@ -4,6 +4,8 @@ mod common;
 
 use std::path::Path;
 
+use belay_core::Categorize;
+
 use common::{Env, scree_cmd};
 
 impl Env {
@@ -303,7 +305,7 @@ fn empty_stdin_is_refused() {
     let (code, err) = e.stdin_result(&["edit", &id, "--description", "-"], "");
     assert_eq!(code, 2, "{err}");
     assert!(err.contains("--description"), "should name flag: {err}");
-    assert!(err.contains("read nothing from stdin"), "{err}");
+    assert!(err.contains("the input is empty"), "{err}");
 
     // edit --plan -
     let (code, err) = e.stdin_result(&["edit", &id, "--plan", "-"], "");
@@ -546,7 +548,7 @@ fn stale_edit_conflicts_and_changes_nothing() {
     // Title and plan.
     let f = edit_title("changed", None, Some(&cur));
     let err = scree::ticket::edit(&mut conn, &sub, &f, &lib_who()).unwrap_err();
-    assert_eq!(err.exit_code(), 5);
+    assert_eq!(err.category().exit(), 5);
     // Re-parent: the check precedes it.
     let f = edit_title(
         "changed",
@@ -556,7 +558,8 @@ fn stale_edit_conflicts_and_changes_nothing() {
     assert_eq!(
         scree::ticket::edit(&mut conn, &sub, &f, &lib_who())
             .unwrap_err()
-            .exit_code(),
+            .category()
+            .exit(),
         5
     );
     let after = scree::ticket::show(&conn, &sub).unwrap();
@@ -598,7 +601,7 @@ fn comment_edit_stale_conflicts_current_and_none_succeed() {
         Some("1999-01-01T00:00:00Z"),
     )
     .unwrap_err();
-    assert_eq!(err.exit_code(), 5);
+    assert_eq!(err.category().exit(), 5);
     let d = scree::ticket::show(&conn, &id).unwrap();
     assert_eq!(d.comments[0].body, "orig");
     assert_eq!(d.comments[0].edited_at, None);

@@ -42,6 +42,10 @@ fn terminal_err(e: std::io::Error) -> Error {
     Error::Other(format!("terminal error: {e}"))
 }
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "TUI kept as is: it owns the terminal and draws to stdout"
+)]
 pub fn run(
     conn: &mut Connection,
     db_path: &Path,

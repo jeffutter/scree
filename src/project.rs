@@ -261,10 +261,10 @@ pub fn find_or_create(conn: &Connection, root: &str, key_flag: Option<&str>) -> 
 pub fn relink(conn: &Connection, old: &Path, new: &Path) -> Result<Value> {
     let new_canon = std::fs::canonicalize(new)
         .map_err(|_| Error::NotFound(format!("{} does not exist", new.display())))?;
-    match scope::detect(&new_canon) {
+    match scope::detect(&new_canon)? {
         Scope::Checkout { root } if root == new_canon => {}
         _ => {
-            return Err(Error::Refused(format!(
+            return Err(Error::Invalid(format!(
                 "{} is not the root checkout of a git repository",
                 new.display()
             )));

@@ -22,10 +22,11 @@ use maud::{Markup, html};
 use rusqlite::Connection;
 
 use crate::actions;
-use crate::cli::{ForWho, ListArgs, Status};
+use crate::cli::{ForWho, Status};
 use crate::error::{Error, Result};
 use crate::identity::{Identity, Role};
 use crate::model::Ticket;
+use crate::ticket::ListRequest;
 use crate::ticket::{self, ScopeFilter};
 use crate::web::AppState;
 use crate::web::error::{LoggedExt, WebError, unreadable};
@@ -287,11 +288,11 @@ pub fn region(conn: &Connection, scope: &Scope, q: &BoardQuery) -> Result<Markup
     let cutoff = ticket::stale_cutoff(conn, None)?;
     let mut cols = Vec::new();
     for s in Status::ALL {
-        let args = ListArgs {
+        let args = ListRequest {
             status: vec![s],
             for_who: q.for_who,
             limit: Some(u32::try_from(q.limit(s)).unwrap_or(u32::MAX)),
-            ..ListArgs::default()
+            ..ListRequest::default()
         };
         let tickets = ticket::list_in(conn, &scope.filter, &args, &who)?.tickets;
         let total = usize::try_from(ticket::count_in(conn, &scope.filter, &args, &who)?)

@@ -13,15 +13,15 @@ hash: <SHA-256 of the body, hex>
 ---
 ```
 
-`scree skill --check PATH` exits 1 when the file is missing or differs from the generated text in any way, a hand edit included, and 0 when identical. The installed skill always equals the binary's skill.
+A blank line follows the header. `scree skill --check PATH` prints the path and its state (`current`, `different` or `missing`) and exits 1 when the file is missing or differs from the generated text in any way, a hand edit included, and 0 when identical. A file that exists but cannot be read is a storage error (exit 8). The installed skill always equals the binary's skill.
 
 ## Generation
 
-A template with `{{slot}}` placeholders, filled in a single pass (values are not re-scanned). Slots are hand-written prose files under `skill/`, embedded with `include_str!`: `purpose`, `workflow`, `human-tickets`, `scoping`, `output`. The `reference` slot is built from the clap tree at runtime: global flags, per-command usage, and exit codes read from the error enum.
+`belay_skill::Skill` (`src/skill.rs`) fills a template with `{{slot}}` placeholders in a single pass (values are not re-scanned). Slots are hand-written prose files under `skill/`, embedded with `include_str!`: `purpose`, `workflow`, `human-tickets`, `scoping`, `output`. Two slots are built in: `input` (how to pass long text through a quoted heredoc) and `reference`, built from the clap tree and the command records (`#[belay(...)]` in `src/cli.rs`): global flags, a section per command that is not `hidden_from_skill`, and belay's exit table. scree replaces the advice for exits 0, 1, 4 and 5 with its own wording.
 
 The reference covers every command except the maintenance ones the skill omits (`skill`, `project`, `sweep`, `archive`, `unarchive`); `scree web` is documented, as a command for humans.
 
-Tests extract every `scree ...` command line from the prose and check that it parses against the clap tree, so prose cannot drift from the CLI. `insta` snapshots the full generated skill.
+`belay_skill::testing::assert_prose_parses` checks that every `scree ...` command in the prose parses against the clap tree, so prose cannot drift from the CLI. `insta` snapshots the full generated skill.
 
 ## Commands left out of the reference
 

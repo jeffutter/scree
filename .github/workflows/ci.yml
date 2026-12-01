@@ -6,25 +6,15 @@ on:
       - main
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   # `nix flake check` runs the crane checks in flake.nix: build, clippy, fmt and
   # nextest.
-  check:
-    name: Flake check (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-      - uses: cachix/install-nix-action@v31
-        with:
-          github_access_token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: cachix/cachix-action@v17
-        with:
-          name: jeffutter
-          authToken: '${{ secrets.CACHIX_AUTH_TOKEN }}'
-      - run: nix flake check --accept-flake-config
-      - run: nix build --accept-flake-config
+  ci:
+    uses: jeffutter/belay/.github/workflows/rust-ci.yml@ecaa7f7e1b9dbaa1f51eb75438d615bd4ea20454
+    with:
+      cachix-name: jeffutter
+    secrets:
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}

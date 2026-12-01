@@ -453,8 +453,9 @@ fn bare_repo_is_unscoped() {
     assert_eq!(e.ok_at(&bare, &["add", "x"])["id"], "LOCAL-1");
 }
 
+/// A submodule is its own Project (belay-git): it used to be Unscoped.
 #[test]
-fn submodule_is_unscoped() {
+fn submodule_is_its_own_project() {
     let e = Env::new();
     let upstream = e.repo("u", "lib");
     let sup = e.repo("a", "super");
@@ -470,8 +471,114 @@ fn submodule_is_unscoped() {
             "sub",
         ],
     );
-    assert_eq!(e.ok_at(&sup.join("sub"), &["add", "x"])["id"], "LOCAL-1");
+    let t = e.ok_at(&sup.join("sub"), &["add", "x"]);
+    assert_eq!(t["id"], "SUB-1");
+    assert_eq!(t["worktree"], Value::Null);
     assert_eq!(e.ok_at(&sup, &["add", "y"])["id"], "SUP-1");
+    // The submodule's tickets stay out of the superproject's list.
+    assert_eq!(e.ids_at(&sup, &[]), ["SUP-1"]);
+    assert_eq!(e.ids_at(&sup.join("sub"), &[]), ["SUB-1"]);
+}
+
+/// A linked worktree of a `--separate-git-dir` repo without `core.worktree`
+/// has no recorded root checkout, so it is Unscoped (the LOCAL Project).
+#[test]
+fn separate_git_dir_worktree_without_core_worktree_is_unscoped() {
+    let e = Env::new();
+    let work = e.path().join("a").join("sep-app");
+    let gitdir = e.path().join("gitdirs").join("store");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::create_dir_all(gitdir.parent().unwrap()).unwrap();
+    git(
+        &work,
+        &["init", "-q", "--separate-git-dir", gitdir.to_str().unwrap()],
+    );
+    git(&work, &["commit", "-q", "--allow-empty", "-m", "init"]);
+    // Newer git does not set `core.worktree` for --separate-git-dir; make sure.
+    let _ = git_cmd(&gitdir)
+        .args(["config", "--unset", "core.worktree"])
+        .output();
+    let wt = e.worktree(&work, "feat");
+    assert_eq!(e.ok_at(&wt, &["add", "two"])["id"], "LOCAL-1");
+}
+
+/// A cwd reached through a symlink scopes to the canonical root.
+#[test]
+fn symlinked_cwd_scopes_to_the_canonical_root() {
+    let e = Env::new();
+    let repo = e.repo("a", "my-app");
+    let link = e.path().join("link");
+    std::os::unix::fs::symlink(&repo, &link).unwrap();
+    assert_eq!(e.ok_at(&link, &["add", "x"])["id"], "MA-1");
+    assert_eq!(e.ok_at(&repo, &["add", "y"])["id"], "MA-2");
+    let t = e.ok_at(&repo, &["show", "MA-1"]);
+    assert_eq!(t["project"]["root"], repo.to_str().unwrap());
+}
+
+#[test]
+fn path_with_spaces_is_scoped() {
+    let e = Env::new();
+    let repo = e.repo("a b", "my app");
+    assert_eq!(e.ok_at(&repo, &["add", "x"])["id"], "MA-1");
+    let wt = e.path().join("wt dir").join("feat");
+    std::fs::create_dir_all(wt.parent().unwrap()).unwrap();
+    git(
+        &repo,
+        &["worktree", "add", "-q", "-b", "feat", wt.to_str().unwrap()],
+    );
+    let wt = std::fs::canonicalize(wt).unwrap();
+    let t = e.ok_at(&wt, &["add", "y"]);
+    assert_eq!(t["id"], "MA-2");
+    assert_eq!(t["worktree"], wt.to_str().unwrap());
+}
+
+#[test]
+fn detached_head_is_still_scoped() {
+    let e = Env::new();
+    let repo = e.repo("a", "my-app");
+    git(&repo, &["checkout", "-q", "--detach"]);
+    assert_eq!(e.ok_at(&repo, &["add", "x"])["id"], "MA-1");
+}
+
+/// Git inherits the environment, so `GIT_DIR` decides the scope.
+#[test]
+fn git_dir_env_applies() {
+    let e = Env::new();
+    let repo = e.repo("a", "my-app");
+    let elsewhere = e.path().join("plain");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let gd = repo.join(".git");
+    let out = e.run_env_at(
+        &elsewhere,
+        &[("GIT_DIR", gd.to_str().unwrap())],
+        &["add", "x"],
+    );
+    assert!(out.status.success(), "{}", Env::stderr(&out));
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    // GIT_DIR without GIT_WORK_TREE makes the cwd the work tree: the git dir
+    // is the common dir, so the scope is a Checkout at `elsewhere`.
+    assert_eq!(v["project"]["root"], elsewhere.to_str().unwrap());
+}
+
+/// With git missing the scope is unknown: storage error, nothing written.
+#[test]
+fn git_missing_is_a_storage_error_and_writes_nothing() {
+    let e = Env::new();
+    let repo = e.repo("a", "my-app");
+    let out = e
+        .cmd_at(&repo, &["add", "t"])
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(8), "{}", Env::stderr(&out));
+    let n: i64 = rusqlite::Connection::open(e.db())
+        .ok()
+        .and_then(|c| {
+            c.query_row("SELECT count(*) FROM tickets", [], |r| r.get(0))
+                .ok()
+        })
+        .unwrap_or(0);
+    assert_eq!(n, 0);
 }
 
 #[test]
@@ -805,8 +912,8 @@ fn scope_filter_matches_cli_scope() {
         key: key(k),
         path: Some(p.to_str().unwrap().to_string()),
     };
-    let la = scree::cli::ListArgs::default();
-    let na = scree::cli::NextArgs {
+    let la = scree::ticket::ListRequest::default();
+    let na = scree::ticket::NextRequest {
         for_who: None,
         limit: Some(50),
         scope: Default::default(),
@@ -891,7 +998,7 @@ fn scope_filter_matches_cli_scope() {
     ));
 }
 
-/// `ListArgs.search` matches id, title and description, ASCII
+/// `ListRequest.search` matches id, title and description, ASCII
 /// case-insensitively, with `%` literal, blank unfiltered, and composing with
 /// status and scope.
 #[test]
@@ -925,7 +1032,7 @@ fn list_search_matches_id_title_description() {
         session: None,
     };
     let titles = |filter: &F, search: Option<&str>, status: Vec<scree::cli::Status>| {
-        let a = scree::cli::ListArgs {
+        let a = scree::ticket::ListRequest {
             search: search.map(String::from),
             status,
             ..Default::default()
@@ -988,7 +1095,7 @@ fn count_in_equals_unlimited_list() {
     for filter in &filters {
         for search in [None, Some("a"), Some("wt1"), Some("nomatch")] {
             for (limit, archived) in [(None, false), (Some(1), false), (Some(1), true)] {
-                let args = |limit| scree::cli::ListArgs {
+                let args = |limit| scree::ticket::ListRequest {
                     search: search.map(String::from),
                     limit,
                     archived,

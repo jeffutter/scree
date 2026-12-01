@@ -38,12 +38,22 @@ form_urlencoded = "1"
 futures-util = { version = "0.3.34", default-features = false }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "signal", "sync", "time", "macros"] }
 
+# belay: the shared CLI contract (flags, caller, output, exit codes). All six
+# crates resolve to one revision of the same branch.
+belay-cli = { git = "https://github.com/jeffutter/belay", branch = "main" }
+belay-core = { git = "https://github.com/jeffutter/belay", branch = "main" }
+belay-skill = { git = "https://github.com/jeffutter/belay", branch = "main" }
+belay-sqlite = { git = "https://github.com/jeffutter/belay", branch = "main" }
+belay-git = { git = "https://github.com/jeffutter/belay", branch = "main" }
+belay-discovery = { git = "https://github.com/jeffutter/belay", branch = "main" }
+
 [features]
 # Routes that exist only so tests can drive the error contract and the live
 # stream (`/test/*`). Never enabled in a release build.
 test-routes = []
 
 [dev-dependencies]
+belay-test = { git = "https://github.com/jeffutter/belay", branch = "main" }
 insta = "1.49.0"
 rusqlite = "0.43.0"
 serde_json = "1.0.154"

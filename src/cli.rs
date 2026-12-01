@@ -1,8 +1,97 @@
 use std::path::PathBuf;
 
+use belay_cli::{
+    MIB, OptionalPositionalText, PositionalText, RepeatedText, TextArg, TitleFlag, TitlePositional,
+    text_name,
+};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
 use crate::identity::Role;
+
+// The long text fields. A title is a line, so it is capped far
+// below the 1 MiB of a body; a criterion or reason is a sentence or a few.
+text_name!(
+    Title,
+    "title",
+    "TITLE",
+    "Ticket title, or `-` for stdin",
+    4 * 1024
+);
+text_name!(
+    Description,
+    "description",
+    "DESCRIPTION",
+    "Description text, or `-` for stdin",
+    MIB
+);
+text_name!(Plan, "plan", "PLAN", "Plan text, or `-` for stdin", MIB);
+text_name!(
+    Criterion,
+    "criterion",
+    "CRITERION",
+    "Acceptance criterion text, or `-` for stdin",
+    64 * 1024
+);
+// The --criterion flag of `add`; it carries the guidance that keeps agents from
+// recording questions as criteria.
+text_name!(
+    CriterionFlag,
+    "criterion",
+    "CRITERION",
+    "Acceptance criterion text, or `-` for stdin; repeatable. A criterion verifies finished work; a question or choice goes in `decision add`, not in a ticket or criterion",
+    64 * 1024
+);
+text_name!(
+    Handoff,
+    "handoff",
+    "HANDOFF",
+    "Handoff note for the next worker (done, tried, next), or `-` for stdin; replaces any earlier one",
+    MIB
+);
+text_name!(
+    Evidence,
+    "evidence",
+    "EVIDENCE",
+    "Evidence text, or `-` for stdin",
+    MIB
+);
+text_name!(
+    Reason,
+    "reason",
+    "REASON",
+    "Why the ticket is abandoned, or `-` for stdin",
+    64 * 1024
+);
+text_name!(Body, "body", "BODY", "Comment text, or `-` for stdin", MIB);
+text_name!(
+    Question,
+    "question",
+    "QUESTION",
+    "The question or choice, or `-` for stdin",
+    64 * 1024
+);
+text_name!(
+    DecisionOption,
+    "option",
+    "TEXT",
+    "A possible answer (repeatable), or `-` for stdin",
+    64 * 1024
+);
+// Not named `text`: that is the global --text flag's argument id.
+text_name!(
+    Answer,
+    "answer",
+    "TEXT",
+    "The answer, or `-` for stdin",
+    64 * 1024
+);
+text_name!(
+    Rationale,
+    "rationale",
+    "RATIONALE",
+    "Why this answer, or `-` for stdin",
+    MIB
+);
 
 #[derive(Debug, Parser)]
 #[command(name = "scree", version, about = "Local ticket tracker")]
@@ -140,21 +229,17 @@ impl NewStatus {
 
 #[derive(Debug, Args)]
 pub struct AddArgs {
-    /// Ticket title, or `-` for stdin (an empty read is an error)
-    #[arg(allow_hyphen_values = true)]
-    pub title: String,
+    #[command(flatten)]
+    pub title: TitlePositional<Title>,
     /// Make this a subtask of the given top-level ticket
     #[arg(long)]
     pub parent: Option<String>,
-    /// Description text, or `-` for stdin (an empty read is an error)
-    #[arg(long, allow_hyphen_values = true)]
-    pub description: Option<String>,
-    /// Plan text, or `-` for stdin (an empty read is an error)
-    #[arg(long, allow_hyphen_values = true)]
-    pub plan: Option<String>,
-    /// An acceptance criterion, or `-` for stdin; repeatable. A criterion verifies finished work; a question or choice goes in `decision add`, not in a ticket or criterion
-    #[arg(long = "criterion", allow_hyphen_values = true)]
-    pub criteria: Vec<String>,
+    #[command(flatten)]
+    pub description: TextArg<Description>,
+    #[command(flatten)]
+    pub plan: TextArg<Plan>,
+    #[command(flatten)]
+    pub criteria: RepeatedText<CriterionFlag>,
     #[arg(long = "for", value_enum, default_value_t = ForWho::Agent)]
     pub for_who: ForWho,
     #[arg(long, value_enum, default_value_t = NewStatus::Draft)]
@@ -244,9 +329,8 @@ pub struct MoveArgs {
 pub struct ReleaseArgs {
     /// The ticket to release
     pub id: String,
-    /// Handoff note for the next worker (done, tried, next), or - for stdin; replaces any earlier one
-    #[arg(long)]
-    pub handoff: Option<String>,
+    #[command(flatten)]
+    pub handoff: TextArg<Handoff>,
 }
 
 #[derive(Debug, Args)]
@@ -338,11 +422,6 @@ pub struct ListArgs {
     /// With --stale: `Nd`, `Nh`, `Nm` or an RFC 3339 timestamp. Default 4h
     #[arg(long, value_name = "WHEN", requires = "stale")]
     pub older_than: Option<String>,
-    /// Library-only (the web UI); not a CLI flag. Only tickets whose id, title or description
-    /// contains this text. Case-insensitive for ASCII letters; `%` and `_` match themselves.
-    /// Blank means no filter.
-    #[arg(skip)]
-    pub search: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -397,15 +476,12 @@ pub struct StreamsArgs {
 #[derive(Debug, Args)]
 pub struct EditArgs {
     pub id: String,
-    /// New title, or `-` for stdin (an empty read is an error)
-    #[arg(long, allow_hyphen_values = true)]
-    pub title: Option<String>,
-    /// Description text, or `-` for stdin (an empty read is an error)
-    #[arg(long, allow_hyphen_values = true)]
-    pub description: Option<String>,
-    /// Plan text, or `-` for stdin (an empty read is an error)
-    #[arg(long, allow_hyphen_values = true)]
-    pub plan: Option<String>,
+    #[command(flatten)]
+    pub title: TitleFlag<Title>,
+    #[command(flatten)]
+    pub description: TextArg<Description>,
+    #[command(flatten)]
+    pub plan: TextArg<Plan>,
     /// Add to the end of --description / --plan instead of replacing it
     #[arg(long)]
     pub append: bool,
@@ -420,90 +496,96 @@ pub struct EditArgs {
     pub no_parent: bool,
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Subcommand, belay_core::Specs)]
 pub enum ProjectCommand {
     /// Point a Project at a moved root path
+    #[belay(writes, needs_dir, hidden_from_skill)]
     Relink { old: PathBuf, new: PathBuf },
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Subcommand, belay_core::Specs)]
 pub enum CriteriaCommand {
-    /// Add an acceptance criterion (text, or `-` for stdin; an empty read is an error); numbers are per ticket and never reused
+    /// Add an acceptance criterion; numbers are per ticket and never reused
+    #[belay(writes)]
     Add {
         id: String,
-        #[arg(allow_hyphen_values = true)]
-        criterion: String,
+        #[command(flatten)]
+        criterion: PositionalText<Criterion>,
     },
     /// Remove a criterion by reference, e.g. SCR-12#2
+    #[belay(writes)]
     Rm { target: String },
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Subcommand, belay_core::Specs)]
 pub enum DepCommand {
     /// ID becomes blocked by BLOCKER; a cycle or cross-Project edge is refused
+    #[belay(writes)]
     Add { id: String, blocker: String },
     /// Remove the edge; a missing edge is not an error
+    #[belay(writes)]
     Rm { id: String, blocker: String },
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Subcommand, belay_core::Specs)]
 pub enum CommentCommand {
-    /// Add a comment (text, or `-` for stdin; an empty read is an error)
+    /// Add a comment
+    #[belay(writes)]
     Add {
         id: String,
-        #[arg(allow_hyphen_values = true)]
-        body: String,
+        #[command(flatten)]
+        body: PositionalText<Body>,
     },
     /// Delete any comment by its id, including ones scree wrote
+    #[belay(writes)]
     Rm { id: String, comment_id: i64 },
-    /// Replace the body of a comment, keeping its id and author (text, or `-` for stdin)
+    /// Replace the body of a comment, keeping its id and author
+    #[belay(writes)]
     Edit {
         id: String,
         comment_id: i64,
-        #[arg(allow_hyphen_values = true)]
-        body: String,
+        #[command(flatten)]
+        body: PositionalText<Body>,
     },
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Subcommand, belay_core::Specs)]
 pub enum DecisionCommand {
     /// Record a question or choice for a human, linked to a ticket; use this, never `add`, however the entry is phrased; ids are D-<n> per Project (KEY-D-<n> names another Project)
+    #[belay(writes)]
     Add {
         ticket: String,
-        #[arg(allow_hyphen_values = true)]
-        question: String,
-        /// A possible answer (repeatable)
-        #[arg(long = "option", value_name = "TEXT", allow_hyphen_values = true)]
-        options: Vec<String>,
+        #[command(flatten)]
+        question: PositionalText<Question>,
+        #[command(flatten)]
+        options: RepeatedText<DecisionOption>,
         /// The recommended option, by its 1-based number
         #[arg(long, value_name = "N")]
         recommend: Option<usize>,
     },
     /// Link a decision to another ticket of its Project; a cross-Project link is refused
+    #[belay(writes, needs_dir)]
     Link { id: String, ticket: String },
     /// Remove the link; a missing link is not an error
+    #[belay(writes, needs_dir)]
     Unlink { id: String, ticket: String },
     /// Human only: answer with TEXT, pick an offered option with --option N, or take the recommendation with --accept; an agent is refused
+    #[belay(writes, needs_dir, human_only)]
     Answer {
         id: String,
-        // Not named `text`: that is the global --text flag's argument id.
-        #[arg(
-            value_name = "TEXT",
-            allow_hyphen_values = true,
-            conflicts_with_all = ["accept", "option"]
-        )]
-        answer: Option<String>,
+        #[command(flatten)]
+        answer: OptionalPositionalText<Answer>,
         /// Take the offered option with this 1-based number as the answer
-        #[arg(long, value_name = "N", conflicts_with = "accept")]
+        #[arg(long, value_name = "N", conflicts_with_all = ["accept", "answer"])]
         option: Option<usize>,
-        /// Why this answer
-        #[arg(long, allow_hyphen_values = true)]
-        rationale: Option<String>,
+        #[command(flatten)]
+        rationale: TextArg<Rationale>,
         /// Take the recommended option as the answer
-        #[arg(long)]
+        #[arg(long, conflicts_with = "answer")]
         accept: bool,
     },
     /// Mark a decided decision as replaced by another decision of the same Project
+    #[belay(writes, needs_dir)]
     Supersede {
         id: String,
         #[arg(long, value_name = "ID")]
@@ -511,42 +593,58 @@ pub enum DecisionCommand {
     },
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Subcommand, belay_core::Specs)]
 pub enum Command {
     /// Create a ticket for work to be done; never for a question, choice or decision, which goes in `decision add`
+    #[belay(writes, needs_dir)]
     Add(AddArgs),
     /// Print one ticket in full
+    #[belay(reads)]
     Show { id: String },
     /// Write the named tickets and their subtasks, or with --all every ticket of the Project, to stdout as one JSON document
+    #[belay(reads, needs_dir)]
     Export(ExportArgs),
     /// Load a `scree export` file into the current Project as new tickets, skipping records already in the database; exits 1 when it skipped any
+    #[belay(writes, needs_dir)]
     Import {
         /// The export file
         file: PathBuf,
     },
     /// List tickets
+    #[belay(writes, needs_dir)]
     List(ListArgs),
     /// Draw the dependency graph of the listed tickets
+    #[belay(writes, needs_dir)]
     Graph(GraphArgs),
     /// Plan the backlog into parallel dependency streams
+    #[belay(writes, needs_dir)]
     Streams(StreamsArgs),
     /// Change a ticket's title, description, plan or assignee
+    #[belay(writes)]
     Edit(EditArgs),
     /// Draft to ready
+    #[belay(writes)]
     Ready { id: String },
     /// Ready back to draft
+    #[belay(writes)]
     Draft { id: String },
     /// Claim a ready ticket atomically
+    #[belay(writes, needs_dir)]
     Start(StartArgs),
     /// The first Available ticket for the caller's Role
+    #[belay(writes, needs_dir)]
     Next(NextArgs),
-    /// Move a ticket relative to a sibling, or first or last
+    /// Move a ticket relative to a sibling, or first or last; give exactly one of --before, --after, --first, --last
+    #[belay(writes)]
     Reorder(ReorderArgs),
-    /// Move a ticket and its subtasks to another Worktree of its Project
+    /// Move a ticket and its subtasks to another Worktree of its Project; give exactly one of --worktree, --root
+    #[belay(writes, needs_dir)]
     Move(MoveArgs),
     /// Active back to ready; clears the claim
+    #[belay(writes)]
     Release(ReleaseArgs),
     /// Mark done; refused while a criterion is unchecked unless --force
+    #[belay(writes, needs_dir)]
     Done {
         id: String,
         #[arg(long)]
@@ -556,30 +654,34 @@ pub enum Command {
         commits: Vec<String>,
     },
     /// Link commits to a ticket after the fact
+    #[belay(writes, needs_dir)]
     Link {
         id: String,
         #[arg(required = true, num_args = 1.., value_name = "SHA")]
         shas: Vec<String>,
     },
-    /// Abandon with a reason (text, or `-` for stdin; an empty read is an error), stored as a comment
+    /// Abandon with a reason, stored as a comment
+    #[belay(writes)]
     Abandon {
         id: String,
-        #[arg(allow_hyphen_values = true)]
-        reason: String,
+        #[command(flatten)]
+        reason: PositionalText<Reason>,
     },
     /// Done or abandoned back to ready
+    #[belay(writes)]
     Reopen { id: String },
     /// Add or remove acceptance criteria
     #[command(subcommand)]
     Criteria(CriteriaCommand),
     /// Mark a criterion checked, e.g. SCR-12#2, with optional evidence
+    #[belay(writes)]
     Check {
         target: String,
-        /// Evidence text, or `-` for stdin (an empty read is an error)
-        #[arg(long, allow_hyphen_values = true)]
-        evidence: Option<String>,
+        #[command(flatten)]
+        evidence: TextArg<Evidence>,
     },
     /// Clear a criterion's check and its evidence
+    #[belay(writes)]
     Uncheck { target: String },
     /// Add or remove dependencies between tickets
     #[command(subcommand)]
@@ -591,28 +693,34 @@ pub enum Command {
     #[command(subcommand)]
     Decision(DecisionCommand),
     /// The queue of open Decisions awaiting a human answer
+    #[belay(writes, needs_dir)]
     Decisions(DecisionsArgs),
     /// Manage Projects
     #[command(subcommand)]
+    #[belay(hidden_from_skill)]
     Project(ProjectCommand),
     /// Archive or abandon tickets of closed Worktrees; honours the global --project
+    #[belay(writes, needs_dir, hidden_from_skill)]
     Sweep {
         /// Report what would change and write nothing
         #[arg(long)]
         dry_run: bool,
     },
     /// Print the agent SKILL.md; --check PATH exits 1 when the file differs
+    #[belay(local, needs_dir, hidden_from_skill)]
     Skill {
         #[arg(long, value_name = "PATH")]
         check: Option<PathBuf>,
     },
     /// Open the interactive terminal UI
+    #[belay(local, needs_dir)]
     Tui,
     /// Serve the web UI in a browser (loopback by default; for humans)
     #[command(
         args_conflicts_with_subcommands = true,
         override_usage = "scree web [OPTIONS] [COMMAND]"
     )]
+    #[belay(local)]
     Web {
         #[command(subcommand)]
         command: Option<WebCommand>,
@@ -626,15 +734,58 @@ pub enum Command {
         i_know_this_is_open: bool,
     },
     /// Hide a ticket (and its subtasks) from list without --archived
+    #[belay(writes, hidden_from_skill)]
     Archive { id: String },
     /// Undo archive; a subtask of an archived parent is refused
+    #[belay(writes, hidden_from_skill)]
     Unarchive { id: String },
 }
 
-#[derive(Subcommand, Debug)]
+#[derive(Subcommand, Debug, belay_core::Specs)]
 pub enum WebCommand {
     /// Print the running web server's URL (exit 3 if none runs)
+    #[belay(reads)]
     Status,
+}
+
+impl From<&ScopeArgs> for crate::scope::ScopeSel {
+    fn from(a: &ScopeArgs) -> Self {
+        Self {
+            all_worktrees: a.all_worktrees,
+            all_projects: a.all_projects,
+            project_root: a.project_root.clone(),
+        }
+    }
+}
+
+impl From<ListArgs> for crate::ticket::ListRequest {
+    fn from(a: ListArgs) -> Self {
+        Self {
+            status: a.status,
+            for_who: a.for_who,
+            mine: a.mine,
+            limit: a.limit,
+            done_since: a.done_since,
+            scope: (&a.scope).into(),
+            archived: a.archived,
+            parent: a.parent,
+            blocked: a.blocked,
+            available: a.available,
+            stale: a.stale,
+            older_than: a.older_than,
+            search: None,
+        }
+    }
+}
+
+impl From<NextArgs> for crate::ticket::NextRequest {
+    fn from(a: NextArgs) -> Self {
+        Self {
+            for_who: a.for_who,
+            limit: a.limit,
+            scope: (&a.scope).into(),
+        }
+    }
 }
 
 #[cfg(test)]

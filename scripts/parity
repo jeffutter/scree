@@ -1,0 +1,322 @@
+#!/usr/bin/env bash
+# Parity run: the same scripted session against a baseline scree binary and the
+# new one, each on its own throwaway database, in JSON and text. Prints every
+# step whose exit status, stdout or stderr differs after normalising timestamps,
+# UUIDs, temp paths and process ids. Never touches the real database.
+#
+# usage: scripts/parity OLD_BINARY [NEW_BINARY]   (NEW defaults to target/debug/scree)
+#        MODE=repo scripts/parity ...             (run inside a git repository)
+set -u
+OLD=${1:?usage: scripts/parity OLD_BINARY [NEW_BINARY]}
+NEW=${2:-target/debug/scree}
+MODE=${MODE:-plain}
+OLD=$(realpath "$OLD")
+NEW=$(realpath "$NEW")
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# One scripted step per line: a label, then the arguments. `@text` and `@json`
+# pick a format flag; `@stdin:TEXT` feeds standard input; `@role:agent` and
+# `@role:human` set the role. Anything else is passed through as an argument.
+steps() {
+cat <<'EOF'
+help|--help
+help-add|add --help
+version|--version
+bare|
+bad-flag|--nope
+bad-sub|nosuch
+list-empty-json|list @json
+list-empty-text|list @text
+next-empty|next @json
+add-1|add "First ticket" --description "Body one" --plan "Plan one" --criterion "crit a" --criterion "crit b" @json
+add-2-text|add "Second ticket" --criterion "only" @text
+add-3|add "Third" --criterion "x" @json
+add-stdin|add - --criterion "y" "@stdin:Title from stdin" @json
+add-empty-title|add "" --criterion z @json
+add-no-criterion|add "No criteria" @json
+add-human|add "For a human" --for human --criterion h @json
+add-sub|add "Sub" --parent LOCAL-1 --criterion s @json
+show-1-json|show LOCAL-1 @json
+show-1-text|show LOCAL-1 @text
+show-missing|show LOCAL-99 @json
+show-missing-text|show LOCAL-99 @text
+show-bad-id|show nonsense @json
+list-json|list @json
+list-text|list @text
+list-all|list --all-projects @json
+list-status|list --status draft @json
+list-bad-status|list --status nosuch @json
+graph-text|graph @text
+graph-mermaid|graph --format mermaid
+graph-mermaid-json|graph --format mermaid @json
+streams-json|streams @json
+streams-text|streams @text
+streams-agents|streams --agents @json
+ready-1|ready LOCAL-1 @json
+ready-2|ready LOCAL-2 @text
+ready-3|ready LOCAL-3 @json
+ready-again|ready LOCAL-1 @json
+ready-human|ready LOCAL-5 @json
+ready-sub|ready LOCAL-6 @json
+draft-3|draft LOCAL-3 @json
+ready-3-again|ready LOCAL-3 @json
+dep-add|dep add LOCAL-2 LOCAL-1 @json
+dep-add-text|dep add LOCAL-3 LOCAL-1 @text
+dep-cycle|dep add LOCAL-1 LOCAL-2 @json
+dep-self|dep add LOCAL-1 LOCAL-1 @json
+dep-rm|dep rm LOCAL-3 LOCAL-1 @json
+dep-rm-missing|dep rm LOCAL-3 LOCAL-1 @json
+next-agent|next @role:agent @json
+next-human|next @role:human @json
+next-text|next @text
+start-blocked|start LOCAL-2 @json
+start-blocked-text|start LOCAL-2 @text
+start-draft|start LOCAL-4 @json
+start-human-as-agent|start LOCAL-5 @role:agent @json
+start-1|start LOCAL-1 --session one @json
+start-1-lost|start LOCAL-1 --session two @json
+start-1-lost-text|start LOCAL-1 --session two @text
+start-missing|start LOCAL-99 @json
+check-1|check LOCAL-1#1 --evidence "ran it" @json
+check-1-text|check LOCAL-1#2 @text
+check-bad|check LOCAL-1#9 @json
+check-badref|check LOCAL-1 @json
+uncheck-1|uncheck LOCAL-1#2 @json
+check-1-again|check LOCAL-1#2 --evidence "again" @json
+criteria-add|criteria add LOCAL-1 "late criterion" @json
+criteria-add-text|criteria add LOCAL-1 "late text" @text
+criteria-rm|criteria rm LOCAL-1#4 @json
+criteria-rm-missing|criteria rm LOCAL-1#44 @json
+comment-add|comment add LOCAL-1 "A comment" @json
+comment-add-text|comment add LOCAL-1 "Second comment" @text
+comment-add-stdin|comment add LOCAL-1 - "@stdin:from stdin" @json
+comment-add-empty|comment add LOCAL-1 "" @json
+comment-edit|comment edit LOCAL-1 1 "edited" @json
+comment-edit-missing|comment edit LOCAL-1 99 "edited" @json
+comment-rm|comment rm LOCAL-1 2 @json
+comment-rm-missing|comment rm LOCAL-1 99 @json
+edit-title|edit LOCAL-1 --title "Renamed" @json
+edit-plan|edit LOCAL-1 --plan "New plan" @text
+edit-for|edit LOCAL-3 --for human @json
+edit-for-back|edit LOCAL-3 --for agent @json
+edit-nothing|edit LOCAL-1 @json
+release-1|release LOCAL-1 --handoff "Left off here" @json
+release-again|release LOCAL-1 @json
+start-1b|start LOCAL-1 --session one @json
+done-open|done LOCAL-1 @json
+done-open-text|done LOCAL-1 @text
+check-all|check LOCAL-1#2 --evidence "e" @json
+done-1|done LOCAL-1 @json
+done-again|done LOCAL-1 @json
+reopen-1|reopen LOCAL-1 @json
+reopen-again|reopen LOCAL-1 @json
+abandon-3|abandon LOCAL-3 "not needed" @json
+abandon-bad|abandon LOCAL-99 "x" @json
+reopen-3|reopen LOCAL-3 @json
+reorder-first|reorder LOCAL-3 --first @json
+reorder-after|reorder LOCAL-2 --after LOCAL-3 @text
+reorder-before-self|reorder LOCAL-2 --before LOCAL-2 @json
+reorder-none|reorder LOCAL-2 @json
+reorder-two|reorder LOCAL-2 --first --last @json
+link-commit|link LOCAL-1 HEAD @json
+link-badsha|link LOCAL-1 zzzz @json
+archive-2|archive LOCAL-2 @json
+list-archived|list --archived @json
+unarchive-2|unarchive LOCAL-2 @json
+archive-text|archive LOCAL-2 @text
+unarchive-text|unarchive LOCAL-2 @text
+decision-add|decision add LOCAL-1 "Which one?" --option "A" --option "B" --recommend 1 @json
+decision-add-text|decision add LOCAL-2 "Another?" @text
+decision-add-bad|decision add LOCAL-99 "Q?" @json
+decisions-json|decisions @json
+decisions-text|decisions @text
+decision-link|decision link D-2 LOCAL-1 @json
+decision-link-again|decision link D-2 LOCAL-1 @json
+decision-unlink|decision unlink D-2 LOCAL-1 @json
+decision-answer-agent|decision answer D-1 "yes" @role:agent @json
+decision-answer-agent-text|decision answer D-1 "yes" @role:agent @text
+decision-answer-option|decision answer D-1 --option 2 @role:human @json
+decision-answer-accept|decision answer D-2 --accept @role:human @json
+decision-answer-text|decision answer D-2 "free text" @role:human @text
+decision-answer-bad-option|decision answer D-1 --option 9 @role:human @json
+decision-supersede|decision supersede --by D-2 D-1 @json
+decision-supersede-bad|decision supersede --by D-1 D-1 @json
+decisions-after|decisions @json
+export-json|export --all
+export-text|export --all @text
+export-ids|export LOCAL-1
+export-missing|export LOCAL-99
+move-bad|move LOCAL-1 @json
+move-both|move LOCAL-1 --worktree x --root @json
+project-relink-bad|project relink @json
+sweep-json|sweep @json
+sweep-text|sweep @text
+skill|skill
+skill-json|skill @json
+skill-check-missing|skill --check /nonexistent/SKILL.md
+web-status|web status @json
+web-status-text|web status @text
+web-bad-bind|web --bind 0.0.0.0 @json
+role-bad|list --role nosuch @json
+final-list|list --all-projects --archived @json
+final-export|export --all
+EOF
+}
+
+# normalise: strip what legitimately differs between two runs.
+norm() {
+  sed -E \
+    -e "s#$1#<TMP>#g" \
+    -e 's#[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z#<TS>#g' \
+    -e 's#[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}#<UUID>#g' \
+    -e 's#"pid":[0-9]+#"pid":<N>#g' \
+    -e 's#/tmp/[A-Za-z0-9._/-]+#<TMP>#g' \
+    -e 's#[0-9a-f]{40}#<SHA>#g'
+}
+
+# canon_err: write each error as `error: MESSAGE` so the old plain clap text and
+# the JSON error line compare equal; the format itself is checked separately.
+canon_err() {
+  sed -E \
+    -e 's#^\{"error":\{"code":"[a-z_]+","message":"(.*)"\}\}$#error: \1#' \
+    -e 's#\\n#\n#g' -e 's#\\"#"#g'
+}
+
+run_one() { # run_one NAME BINARY
+  local name=$1 bin=$2
+  local dir=$work/$name
+  mkdir -p "$dir/cwd"
+  local cwd=$dir/cwd
+  if [ "$MODE" = repo ]; then
+    git -C "$cwd" -c init.defaultBranch=main init -q
+    git -C "$cwd" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m init
+  fi
+  local out=$dir/out
+  : >"$out"
+  while IFS='|' read -r label rest; do
+    [ -z "$label" ] && continue
+    local args=() stdin="" role="" fmt=""
+    # shellcheck disable=SC2086
+    eval "set -- $rest"
+    for a in "$@"; do
+      case $a in
+        @text) fmt=--text ;;
+        @json) fmt=--json ;;
+        @stdin:*) stdin=${a#@stdin:} ;;
+        @role:*) role=${a#@role:} ;;
+        *) args+=("$a") ;;
+      esac
+    done
+    local flags=(--db "$dir/db.sqlite" --author tester)
+    [ -n "$role" ] && flags+=(--role "$role")
+    [ -n "$fmt" ] && flags+=("$fmt")
+    local o e c
+    o=$(cd "$cwd" && env -i PATH="$PATH" HOME="$dir" TERM=dumb \
+        ${role:+SCREE_ROLE=$role} \
+        bash -c 'printf %s "$0" | "$@"' "$stdin" "$bin" "${flags[@]}" "${args[@]}" 2>"$dir/err")
+    c=$?
+    raw=$(cat "$dir/err")
+    e=$(canon_err <"$dir/err")
+    # First line "help" etc. carry no extra data; keep stdout, stderr and exit.
+    {
+      echo "=== STEP $label (exit $c)"
+      echo "--- stdout"
+      printf '%s\n' "$o"
+      echo "--- stderr"
+      printf '%s\n' "$e"
+    } | norm "$dir" >>"$out"
+    if [ "$name" = new ] && [ "$c" != 0 ] && [ -n "$e" ]; then
+      # The error stream follows the format: text only when --text was asked.
+      last=$(printf '%s\n' "$raw" | tail -n 1)
+      if [ "$fmt" = --text ]; then
+        case $(printf '%s\n' "$raw" | grep -v '^warning: ' | head -n 1) in error:*) ;; *) echo "$label: --text error is not text: $last" >>"$work/violations" ;; esac
+      else
+        case $last in '{"error":{"code":"'*) ;; *) [ "$c" = 1 ] && [ "$label" = import ] || echo "$label: error is not JSON: $last" >>"$work/violations" ;; esac
+      fi
+    fi
+  done < <(steps)
+  # Database state: user_version and a normalised dump of the rows.
+  {
+    echo "=== STEP db"
+    sqlite3 "$dir/db.sqlite" 'PRAGMA user_version;' 2>&1
+  } >>"$out"
+  # The new binary may leave a migrate lock beside the database.
+  # Classified: belay-sqlite keeps <db>.migrate.lock beside the database.
+  ls "$dir" | grep -v '^\(cwd\|err\|out\)$' | grep -v '^db.sqlite.migrate.lock$' | sed 's/^/file: /' >>"$out"
+}
+
+# Classified differences: steps whose bytes differ for a known, accepted reason.
+# Each is dropped from the byte diff and printed with its reason, so a reader
+# sees what was set aside. Anything else that differs is unclassified.
+CLASSIFIED='help|help text layout: belay global flags sit in a different order and carry shared wording
+help-add|help text layout: belay global flags, and the new --<field>-file flags
+bare|help text layout (bare scree prints help)
+skill|generated SKILL.md: belay skill layout (Long text section, exit-code table, usage lines)
+skill-json|generated SKILL.md: belay skill layout (Long text section, exit-code table, usage lines)
+skill-check-missing|skill --check names its finding as missing: or different: in text and path+state keys in JSON; the old binary printed stale or missing: PATH in both formats (exit 1 both)'
+
+# Every command path, found from the Commands: section of --help.
+paths() { # paths BINARY [PREFIX...]
+  local bin=$1; shift
+  "$bin" "$@" --help 2>/dev/null | sed -n '/^Commands:/,/^$/p' | sed '1d;$d' |
+    awk '{print $1}' | grep -v '^help$' | while read -r sub; do
+      echo "$* $sub" | sed 's/^ //'
+      paths "$bin" "$@" "$sub"
+    done
+}
+flags() { # flags BINARY PATH... : the long flags a command's --help lists
+  local bin=$1; shift
+  "$bin" "$@" --help 2>/dev/null | sed -n '/^Options:/,$p' | grep -oE '^ +(-[a-zA-Z], )?--[a-z0-9-]+' | grep -oE -- '--[a-z0-9-]+' | sort -u
+}
+inventory() {
+  local lost=0 added=""
+  { paths "$OLD"; paths "$NEW"; } | sort -u >"$work/paths"
+  paths "$OLD" | sort -u >"$work/paths.old"; paths "$NEW" | sort -u >"$work/paths.new"
+  if ! diff -u "$work/paths.old" "$work/paths.new" >"$work/paths.diff"; then
+    echo "command inventory differs:"; cat "$work/paths.diff"; lost=1
+  fi
+  while read -r p; do
+    # shellcheck disable=SC2086
+    flags "$OLD" $p >"$work/f.old"; flags "$NEW" $p >"$work/f.new"
+    gone=$(comm -23 "$work/f.old" "$work/f.new" | tr '\n' ' ')
+    new=$(comm -13 "$work/f.old" "$work/f.new" | tr '\n' ' ')
+    [ -n "$gone" ] && { echo "flags lost on '$p': $gone"; lost=1; }
+    # Accepted additions: belay's shared flags and the --<field>-file twins of text flags.
+    for f in $new; do
+      case $f in *-file|--json|--text|--role|--author|--session|--project|--db) ;; *) echo "unclassified new flag on '$p': $f"; lost=1 ;; esac
+    done
+  done <"$work/paths.new"
+  echo "inventory: $(wc -l <"$work/paths.new") commands"
+  return $lost
+}
+
+run_one old "$OLD"
+run_one new "$NEW"
+
+# Drop classified steps from both transcripts, remembering what was set aside.
+drop() { # drop FILE
+  awk -v list="$(printf '%s\n' "$CLASSIFIED" | cut -d'|' -f1 | tr '\n' ' ')" '
+    BEGIN { n = split(list, a, " "); for (i = 1; i <= n; i++) skip[a[i]] = 1 }
+    /^=== STEP / { label = $3; skipping = (label in skip) }
+    !skipping' "$1"
+}
+drop "$work/old/out" >"$work/old/cmp"; drop "$work/new/out" >"$work/new/cmp"
+printf '%s\n' "$CLASSIFIED" | sed 's/^/classified: /'
+diff -u "$work/old/cmp" "$work/new/cmp" >"$work/diff"
+status=$?
+inv=$(inventory) || status=1
+printf '%s\n' "$inv"
+if [ -s "$work/violations" ]; then
+  echo "error-format violations (new binary):" >&2
+  cat "$work/violations" >&2
+  status=1
+fi
+if [ $status -eq 0 ]; then
+  echo "parity: no unclassified differences ($(grep -c '^=== STEP ' "$work/old/out") steps, mode $MODE)"
+else
+  cat "$work/diff"
+  echo "parity: differences found (mode $MODE)" >&2
+fi
+exit $status

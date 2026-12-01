@@ -12,11 +12,12 @@ use rusqlite::{Connection, params};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::cli::{ScopeArgs, Status};
+use crate::cli::Status;
 use crate::db;
 use crate::error::Result;
 use crate::identity::Env;
 use crate::project;
+use crate::scope::ScopeSel;
 use crate::scope::{self, Scope, path_str};
 
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
@@ -246,7 +247,7 @@ pub fn sweep_command(
     let only = match project {
         Some(p) => {
             let full = cwd.join(p);
-            let found = match scope::detect(&full) {
+            let found = match scope::detect(&full)? {
                 Scope::Checkout { root } | Scope::Worktree { root, .. } => {
                     project::find_by_root(conn, &path_str(&root)?)?
                 }
@@ -256,7 +257,7 @@ pub fn sweep_command(
                 crate::error::Error::NotFound(format!("no Project at {}", p.display()))
             })?)
         }
-        None => match scope::root_of(&scope::detect(cwd)) {
+        None => match scope::root_of(&scope::detect(cwd)?) {
             Some(root) => Some(project::find_by_root(conn, &path_str(root)?)?.unwrap_or(
                 project::Project {
                     id: -1,
@@ -283,11 +284,15 @@ pub fn sweep_command(
 ///
 /// `narrow` is an explicit `--project-root`; otherwise the caller's own
 /// repo, or `--project`, picks the Project, as for a write.
+#[allow(
+    clippy::disallowed_macros,
+    reason = "sweep warnings are advisory and go to stderr on purpose; see the comment in the body"
+)]
 pub fn sweep_auto(
     conn: &mut Connection,
     env: &Env,
     cwd: &Path,
-    scope_args: Option<&ScopeArgs>,
+    scope_args: Option<&ScopeSel>,
     project_flag: Option<&Path>,
 ) -> Result<()> {
     if env.get("SCREE_NO_SWEEP").is_some() {
@@ -299,7 +304,10 @@ pub fn sweep_auto(
         None => None,
     };
     let scope = match narrow {
-        Some(p) => scope::detect(&cwd.join(p)),
+        Some(p) => match scope::detect(&cwd.join(p)) {
+            Ok(s) => s,
+            Err(_) => return Ok(()),
+        },
         None => match scope::for_write(cwd, project_flag) {
             Ok(s) => s,
             Err(_) => return Ok(()),
@@ -316,6 +324,10 @@ pub fn sweep_auto(
         sweep_project(conn, &mut report, p.id, &p.key, &path_str(root)?)?;
         Ok(report)
     })();
+    // These go to stderr on purpose: the sweep is advisory and never fails
+    // or changes the command's result, so its warnings are not part of any
+    // command's typed output. Threading them through every command's return
+    // type would give no caller a use for them.
     match outcome {
         Ok(r) => {
             for s in &r.skipped {

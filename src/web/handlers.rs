@@ -20,10 +20,11 @@ use super::error::WebError;
 use super::pages::ticket::{self as page, region};
 use super::state::blocking;
 use crate::actions;
-use crate::cli::{ForWho, ListArgs, NewStatus};
+use crate::cli::{ForWho, NewStatus};
 use crate::error::{Error, Result};
 use crate::identity::Identity;
 use crate::scope;
+use crate::ticket::ListRequest;
 use crate::ticket::{self, CommitLink, EditFields, NewTicket, ParentChange, ScopeFilter};
 
 pub fn router() -> Router<AppState> {
@@ -423,10 +424,10 @@ async fn blocker_search(
             key: t.project.key.clone(),
         };
         // No status filter: the library's default is the open states.
-        let args = ListArgs {
+        let args = ListRequest {
             limit: Some(u32::try_from(page::PICKER_ROWS + excluded.len()).unwrap_or(u32::MAX)),
             search: (!q.is_empty()).then(|| q.clone()),
-            ..ListArgs::default()
+            ..ListRequest::default()
         };
         let found = ticket::list_in(&conn, &filter, &args, &who)?;
         let window = page::PICKER_ROWS + excluded.len();
@@ -448,7 +449,7 @@ async fn blocker_search(
             let all = ticket::count_in(
                 &conn,
                 &filter,
-                &ListArgs {
+                &ListRequest {
                     limit: None,
                     ..args
                 },

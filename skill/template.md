@@ -18,6 +18,10 @@
 
 {{output}}
 
+## Long text
+
+{{input}}
+
 ## Command reference
 
 {{reference}}

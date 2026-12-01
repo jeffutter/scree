@@ -7,16 +7,18 @@ use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::cli::{ScopeArgs, Status};
+use crate::cli::Status;
 use crate::db;
 use crate::error::{Error, Result};
-use crate::identity::{Identity, Role};
+use crate::identity::{Env, Identity, Role};
 use crate::model::{
     DecidedDecision, DecidedResult, DecisionDetail, DecisionsResult, OpenDecision, ProjectRef,
     SimilarDecision,
 };
 use crate::project;
+use crate::scope::ScopeSel;
 use crate::scope::{self, Scope, path_str};
+use crate::sweep;
 use crate::ticket::{
     ScopeFilter, display_id, filter_project, resolve, scope_project, time_bound, touch,
 };
@@ -358,6 +360,24 @@ pub enum Resolution<'a> {
     Accept,
 }
 
+impl<'a> Resolution<'a> {
+    /// The one way of answering that the arguments name: exactly one of an
+    /// answer text, an option number or accept. Usage error otherwise.
+    pub fn choose(text: Option<&'a str>, option: Option<usize>, accept: bool) -> Result<Self> {
+        match (text, option, accept) {
+            (Some(t), None, false) => Ok(Resolution::Text(t)),
+            (None, Some(n), false) => Ok(Resolution::Option(n)),
+            (None, None, true) => Ok(Resolution::Accept),
+            (None, None, false) => Err(Error::Usage(
+                "give an answer text, --option N or --accept".into(),
+            )),
+            _ => Err(Error::Usage(
+                "give one of an answer text, --option N or --accept".into(),
+            )),
+        }
+    }
+}
+
 /// Answer with `how`.
 /// Humans only. An already decided decision is a Conflict (exit 5); a
 /// superseded one is Refused (exit 4).
@@ -494,7 +514,7 @@ fn parse_options(json: String, col: usize) -> rusqlite::Result<Vec<String>> {
 /// linked unfinished tickets first, then oldest, then by Project key and
 /// number. The count is a plain count of linked tickets that are draft, ready
 /// or active and not archived.
-pub fn open_queue(conn: &Connection, cwd: &Path, scope: &ScopeArgs) -> Result<DecisionsResult> {
+pub fn open_queue(conn: &Connection, cwd: &Path, scope: &ScopeSel) -> Result<DecisionsResult> {
     open_queue_where(conn, scope_project(conn, cwd, scope)?)
 }
 
@@ -580,6 +600,54 @@ fn like_literal(text: &str) -> String {
     out
 }
 
+/// Which listing `scree decisions` asks for.
+pub enum QueueRequest<'a> {
+    Open,
+    Decided {
+        since: Option<&'a str>,
+        search: Option<&'a str>,
+        limit: Option<u32>,
+        include_superseded: bool,
+    },
+}
+
+/// What `queue` returns.
+pub enum QueueResult {
+    Open(DecisionsResult),
+    Decided(DecidedResult),
+}
+
+/// `scree decisions`: apply the global `--project`, run the automatic sweep,
+/// then list the open queue or the decided ledger. `scope` is as the caller
+/// typed it.
+pub fn queue(
+    conn: &mut Connection,
+    env: &Env,
+    ctx: &Ctx,
+    mut scope: ScopeSel,
+    req: QueueRequest,
+) -> Result<QueueResult> {
+    scope.with_project_override(ctx.project, ctx.cwd)?;
+    sweep::sweep_auto(conn, env, ctx.cwd, Some(&scope), None)?;
+    Ok(match req {
+        QueueRequest::Open => QueueResult::Open(open_queue(conn, ctx.cwd, &scope)?),
+        QueueRequest::Decided {
+            since,
+            search,
+            limit,
+            include_superseded,
+        } => QueueResult::Decided(decided_log(
+            conn,
+            ctx.cwd,
+            &scope,
+            since,
+            search,
+            limit.unwrap_or(50),
+            include_superseded,
+        )?),
+    })
+}
+
 /// The decided ledger: decided decisions in scope, newest first. `since`
 /// (the `--done-since` grammar) and `search` filter before `limit` applies.
 /// Superseded ones are hidden unless `include_superseded`. `tickets` is every
@@ -587,7 +655,7 @@ fn like_literal(text: &str) -> String {
 pub fn decided_log(
     conn: &Connection,
     cwd: &Path,
-    scope: &ScopeArgs,
+    scope: &ScopeSel,
     since: Option<&str>,
     search: Option<&str>,
     limit: u32,

@@ -1,6 +1,6 @@
 ---
 source: src/skill.rs
-expression: text
+expression: "format!(\"{}\\n---\\n{body}\", front.join(\"\\n\"))"
 ---
 ---
 name: scree
@@ -8,6 +8,7 @@ description: Track and work tickets and decisions with scree. Use when picking u
 scree_version: <redacted>
 hash: <redacted>
 ---
+
 # scree
 
 Use the local ticket tracker scree to pick up, create, work and finish work items. Tickets live in a local database shared by every agent and checkout on this machine, so claiming a ticket is atomic: two sessions cannot hold the same one.
@@ -108,6 +109,16 @@ Commands that take an id work from any directory. Do not start a ticket from ano
 
 Output is JSON by default for agents. Errors go to stderr as `{"error": {"code": ..., "message": ...}}` with a non-zero exit code. Text output is unstable and is never parsed.
 
+## Long text
+
+Pass long or Markdown text through standard input with a quoted heredoc, so the shell changes nothing:
+
+    scree <command> --<field>-file - <<'EOF'
+    Text with `backticks`, $(parentheses) and "quotes" arrives as written.
+    EOF
+
+Only one argument per call can read standard input. For several long fields, write each to a file and pass its `--<field>-file` flag.
+
 ## Command reference
 
 Global flags, accepted by every command:
@@ -120,34 +131,37 @@ Global flags, accepted by every command:
 - `--json`: Print JSON (`SCREE_FORMAT=json`)
 - `--text`: Print text (`SCREE_FORMAT=text`)
 
-### `scree add [OPTIONS] <TITLE>`
+### `scree add <TITLE> [OPTIONS]`
 
 Create a ticket for work to be done; never for a question, choice or decision, which goes in `decision add`
 
-- `<TITLE>`: Ticket title, or `-` for stdin (an empty read is an error) (required)
+- `<TITLE>`: Ticket title, or `-` for stdin (required)
 - `--parent <PARENT>`: Make this a subtask of the given top-level ticket
-- `--description <DESCRIPTION>`: Description text, or `-` for stdin (an empty read is an error)
-- `--plan <PLAN>`: Plan text, or `-` for stdin (an empty read is an error)
-- `--criterion <CRITERIA>`: An acceptance criterion, or `-` for stdin; repeatable. A criterion verifies finished work; a question or choice goes in `decision add`, not in a ticket or criterion
+- `--description <DESCRIPTION>`: Description text, or `-` for stdin
+- `--description-file <PATH>`: Read the description from a file, or `-` for stdin
+- `--plan <PLAN>`: Plan text, or `-` for stdin
+- `--plan-file <PATH>`: Read the plan from a file, or `-` for stdin
+- `--criterion <CRITERION>`: Acceptance criterion text, or `-` for stdin; repeatable. A criterion verifies finished work; a question or choice goes in `decision add`, not in a ticket or criterion
+- `--criterion-file <PATH>`: Read the criterion from a file, or `-` for stdin
 - `--for <FOR_WHO>` (values: agent, human; default agent)
 - `--status <STATUS>` (values: draft, ready; default draft)
 - `--blocked-by <BLOCKED_BY>`: A ticket that must be done first; repeatable
 - `--key <KEY>`: Key for a Project seen for the first time
 
-### `scree show [OPTIONS] <ID>`
+### `scree show <ID>`
 
 Print one ticket in full
 
 - `<ID>` (required)
 
-### `scree export [OPTIONS] [ID]...`
+### `scree export [ID]... [OPTIONS]`
 
 Write the named tickets and their subtasks, or with --all every ticket of the Project, to stdout as one JSON document
 
-- `<IDS>`: Tickets to write, each with its subtasks; a subtask needs its parent named too
+- `<ID>`: Tickets to write, each with its subtasks; a subtask needs its parent named too
 - `--all`: Every ticket of the Project: every Worktree and status, archived included
 
-### `scree import [OPTIONS] <FILE>`
+### `scree import <FILE>`
 
 Load a `scree export` file into the current Project as new tickets, skipping records already in the database; exits 1 when it skipped any
 
@@ -198,32 +212,34 @@ Plan the backlog into parallel dependency streams
 - `--archived`: Include archived tickets
 - `--ascii`: Draw with ASCII instead of Unicode glyphs
 
-### `scree edit [OPTIONS] <ID>`
+### `scree edit <ID> [OPTIONS]`
 
 Change a ticket's title, description, plan or assignee
 
 - `<ID>` (required)
-- `--title <TITLE>`: New title, or `-` for stdin (an empty read is an error)
-- `--description <DESCRIPTION>`: Description text, or `-` for stdin (an empty read is an error)
-- `--plan <PLAN>`: Plan text, or `-` for stdin (an empty read is an error)
+- `--title <TITLE>`: Ticket title, or `-` for stdin
+- `--description <DESCRIPTION>`: Description text, or `-` for stdin
+- `--description-file <PATH>`: Read the description from a file, or `-` for stdin
+- `--plan <PLAN>`: Plan text, or `-` for stdin
+- `--plan-file <PATH>`: Read the plan from a file, or `-` for stdin
 - `--append`: Add to the end of --description / --plan instead of replacing it
 - `--for <FOR_WHO>`: Reassign; an agent may only reassign to human. Releases an active claim (values: agent, human)
 - `--parent <ID>`: Make the ticket a subtask of another top-level ticket of the same Project. The ticket keeps its row but gets a new id, and takes the parent's Worktree
 - `--no-parent`: Promote a subtask to a top-level ticket (new id, same Worktree; `scree move` can then relocate it)
 
-### `scree ready [OPTIONS] <ID>`
+### `scree ready <ID>`
 
 Draft to ready
 
 - `<ID>` (required)
 
-### `scree draft [OPTIONS] <ID>`
+### `scree draft <ID>`
 
 Ready back to draft
 
 - `<ID>` (required)
 
-### `scree start [OPTIONS] [ID]`
+### `scree start [ID] [OPTIONS]`
 
 Claim a ready ticket atomically
 
@@ -243,9 +259,9 @@ The first Available ticket for the caller's Role
 - `--all-projects`: Every Project
 - `--project-root <PROJECT_ROOT>`: Narrow to the Project at this root
 
-### `scree reorder [OPTIONS] <--before <BEFORE>|--after <AFTER>|--first|--last> <ID>`
+### `scree reorder <ID> [OPTIONS]`
 
-Move a ticket relative to a sibling, or first or last
+Move a ticket relative to a sibling, or first or last; give exactly one of --before, --after, --first, --last
 
 - `<ID>` (required)
 - `--before <BEFORE>`: Place just before this sibling
@@ -253,22 +269,23 @@ Move a ticket relative to a sibling, or first or last
 - `--first`: Place first in its sibling set
 - `--last`: Place last in its sibling set
 
-### `scree move [OPTIONS] <--worktree <WORKTREE>|--root> <ID>`
+### `scree move <ID> [OPTIONS]`
 
-Move a ticket and its subtasks to another Worktree of its Project
+Move a ticket and its subtasks to another Worktree of its Project; give exactly one of --worktree, --root
 
 - `<ID>`: A top-level ticket; its subtasks move with it (required)
 - `--worktree <WORKTREE>`: Move to the Worktree at this path
 - `--root`: Move to the root checkout
 
-### `scree release [OPTIONS] <ID>`
+### `scree release <ID> [OPTIONS]`
 
 Active back to ready; clears the claim
 
 - `<ID>`: The ticket to release (required)
-- `--handoff <HANDOFF>`: Handoff note for the next worker (done, tried, next), or - for stdin; replaces any earlier one
+- `--handoff <HANDOFF>`: Handoff note for the next worker (done, tried, next), or `-` for stdin; replaces any earlier one
+- `--handoff-file <PATH>`: Read the handoff from a file, or `-` for stdin
 
-### `scree done [OPTIONS] <ID>`
+### `scree done <ID> [OPTIONS]`
 
 Mark done; refused while a criterion is unchecked unless --force
 
@@ -276,138 +293,131 @@ Mark done; refused while a criterion is unchecked unless --force
 - `--force`
 - `--commit <SHA>`: Also link this commit (repeatable); HEAD is linked automatically inside a git repo
 
-### `scree link [OPTIONS] <ID> <SHA>...`
+### `scree link <ID> <SHA>...`
 
 Link commits to a ticket after the fact
 
 - `<ID>` (required)
-- `<SHAS>` (required)
+- `<SHA>` (required)
 
-### `scree abandon [OPTIONS] <ID> <REASON>`
+### `scree abandon <ID> <REASON|--reason-file <PATH>>`
 
-Abandon with a reason (text, or `-` for stdin; an empty read is an error), stored as a comment
+Abandon with a reason, stored as a comment
 
 - `<ID>` (required)
-- `<REASON>` (required)
+- `<REASON>`: Why the ticket is abandoned, or `-` for stdin
+- `--reason-file <PATH>`: Read the reason from a file, or `-` for stdin
 
-### `scree reopen [OPTIONS] <ID>`
+### `scree reopen <ID>`
 
 Done or abandoned back to ready
 
 - `<ID>` (required)
 
-### `scree criteria [OPTIONS] <COMMAND>`
+### `scree criteria add <ID> <CRITERION|--criterion-file <PATH>>`
 
-Add or remove acceptance criteria
-
-### `scree criteria add [OPTIONS] <ID> <CRITERION>`
-
-Add an acceptance criterion (text, or `-` for stdin; an empty read is an error); numbers are per ticket and never reused
+Add an acceptance criterion; numbers are per ticket and never reused
 
 - `<ID>` (required)
-- `<CRITERION>` (required)
+- `<CRITERION>`: Acceptance criterion text, or `-` for stdin
+- `--criterion-file <PATH>`: Read the criterion from a file, or `-` for stdin
 
-### `scree criteria rm [OPTIONS] <TARGET>`
+### `scree criteria rm <TARGET>`
 
 Remove a criterion by reference, e.g. SCR-12#2
 
 - `<TARGET>` (required)
 
-### `scree check [OPTIONS] <TARGET>`
+### `scree check <TARGET> [OPTIONS]`
 
 Mark a criterion checked, e.g. SCR-12#2, with optional evidence
 
 - `<TARGET>` (required)
-- `--evidence <EVIDENCE>`: Evidence text, or `-` for stdin (an empty read is an error)
+- `--evidence <EVIDENCE>`: Evidence text, or `-` for stdin
+- `--evidence-file <PATH>`: Read the evidence from a file, or `-` for stdin
 
-### `scree uncheck [OPTIONS] <TARGET>`
+### `scree uncheck <TARGET>`
 
 Clear a criterion's check and its evidence
 
 - `<TARGET>` (required)
 
-### `scree dep [OPTIONS] <COMMAND>`
-
-Add or remove dependencies between tickets
-
-### `scree dep add [OPTIONS] <ID> <BLOCKER>`
+### `scree dep add <ID> <BLOCKER>`
 
 ID becomes blocked by BLOCKER; a cycle or cross-Project edge is refused
 
 - `<ID>` (required)
 - `<BLOCKER>` (required)
 
-### `scree dep rm [OPTIONS] <ID> <BLOCKER>`
+### `scree dep rm <ID> <BLOCKER>`
 
 Remove the edge; a missing edge is not an error
 
 - `<ID>` (required)
 - `<BLOCKER>` (required)
 
-### `scree comment [OPTIONS] <COMMAND>`
+### `scree comment add <ID> <BODY|--body-file <PATH>>`
 
-Add or delete comments
-
-### `scree comment add [OPTIONS] <ID> <BODY>`
-
-Add a comment (text, or `-` for stdin; an empty read is an error)
+Add a comment
 
 - `<ID>` (required)
-- `<BODY>` (required)
+- `<BODY>`: Comment text, or `-` for stdin
+- `--body-file <PATH>`: Read the body from a file, or `-` for stdin
 
-### `scree comment rm [OPTIONS] <ID> <COMMENT_ID>`
+### `scree comment rm <ID> <COMMENT_ID>`
 
 Delete any comment by its id, including ones scree wrote
 
 - `<ID>` (required)
 - `<COMMENT_ID>` (required)
 
-### `scree comment edit [OPTIONS] <ID> <COMMENT_ID> <BODY>`
+### `scree comment edit <ID> <COMMENT_ID> <BODY|--body-file <PATH>>`
 
-Replace the body of a comment, keeping its id and author (text, or `-` for stdin)
+Replace the body of a comment, keeping its id and author
 
 - `<ID>` (required)
 - `<COMMENT_ID>` (required)
-- `<BODY>` (required)
+- `<BODY>`: Comment text, or `-` for stdin
+- `--body-file <PATH>`: Read the body from a file, or `-` for stdin
 
-### `scree decision [OPTIONS] <COMMAND>`
-
-Questions a human must answer, shared by tickets
-
-### `scree decision add [OPTIONS] <TICKET> <QUESTION>`
+### `scree decision add <TICKET> <QUESTION|--question-file <PATH>> [OPTIONS]`
 
 Record a question or choice for a human, linked to a ticket; use this, never `add`, however the entry is phrased; ids are D-<n> per Project (KEY-D-<n> names another Project)
 
 - `<TICKET>` (required)
-- `<QUESTION>` (required)
-- `--option <TEXT>`: A possible answer (repeatable)
+- `<QUESTION>`: The question or choice, or `-` for stdin
+- `--question-file <PATH>`: Read the question from a file, or `-` for stdin
+- `--option <TEXT>`: A possible answer (repeatable), or `-` for stdin
+- `--option-file <PATH>`: Read the option from a file, or `-` for stdin
 - `--recommend <N>`: The recommended option, by its 1-based number
 
-### `scree decision link [OPTIONS] <ID> <TICKET>`
+### `scree decision link <ID> <TICKET>`
 
 Link a decision to another ticket of its Project; a cross-Project link is refused
 
 - `<ID>` (required)
 - `<TICKET>` (required)
 
-### `scree decision unlink [OPTIONS] <ID> <TICKET>`
+### `scree decision unlink <ID> <TICKET>`
 
 Remove the link; a missing link is not an error
 
 - `<ID>` (required)
 - `<TICKET>` (required)
 
-### `scree decision answer [OPTIONS] <ID> [TEXT]`
+### `scree decision answer <ID> [TEXT|--answer-file <PATH>] [OPTIONS]`
 
 Human only: answer with TEXT, pick an offered option with --option N, or take the recommendation with --accept; an agent is refused
 
 - `<ID>` (required)
-- `<ANSWER>`
+- `<TEXT>`: The answer, or `-` for stdin
+- `--answer-file <PATH>`: Read the answer from a file, or `-` for stdin
 - `--option <N>`: Take the offered option with this 1-based number as the answer
-- `--rationale <RATIONALE>`: Why this answer
+- `--rationale <RATIONALE>`: Why this answer, or `-` for stdin
+- `--rationale-file <PATH>`: Read the rationale from a file, or `-` for stdin
 - `--accept`: Take the recommended option as the answer
 
-### `scree decision supersede [OPTIONS] --by <ID> <ID>`
+### `scree decision supersede <ID> [OPTIONS]`
 
 Mark a decided decision as replaced by another decision of the same Project
 
@@ -428,7 +438,7 @@ The queue of open Decisions awaiting a human answer
 - `--all-projects`: Every Project
 - `--project-root <PROJECT_ROOT>`: Narrow to the Project at this root
 
-### `scree tui [OPTIONS]`
+### `scree tui`
 
 Open the interactive terminal UI
 
@@ -440,16 +450,19 @@ Serve the web UI in a browser (loopback by default; for humans)
 - `--bind <BIND>` (default 127.0.0.1)
 - `--i-know-this-is-open`: Required to bind a non-loopback address: no login, anyone who can reach it can read and change tickets
 
-### `scree web status [OPTIONS]`
+### `scree web status`
 
 Print the running web server's URL (exit 3 if none runs)
 
 Exit codes:
 
-- 0: ok, including `next` with nothing available
-- 1: generic failure; `skill --check` when stale; `import` when it skipped records (the rest were imported)
-- 2: usage error
-- 3: not found
-- 4: refused by a rule: blocked, open criteria, open subtasks, human-only, cycle, cross-Project; do not retry with `--force`
-- 5: conflict: already active, claim lost; pick another ticket
-- 6: database or migration error
+| Code | Name | Meaning | What to do |
+| --- | --- | --- | --- |
+| 0 |  | Success | Read the result. `next` with nothing available also exits 0, with an empty list. |
+| 1 | `failure` | Unexpected error, or a check that found problems | With an error, report it. `skill --check` exits 1 when the file is stale and `import` when it skipped records (the rest were imported). |
+| 2 | `usage` | Malformed command line or request | Fix the command. Run it with --help. |
+| 3 | `not_found` | Missing target or no running server | Check the id, or start the server. |
+| 4 | `invalid`, `refused` | Content rejected, or a rule forbids the action | A rule forbids the action: blocked, open criteria, open subtasks, human-only, cycle, cross-Project. Read the message; do not retry with `--force`. |
+| 5 | `conflict` | Another writer got there first | Already active, or your claim was lost. Pick another ticket. |
+| 7 |  | Timed out, and a result is printed | Run the command again to keep waiting. |
+| 8 | `storage`, `busy` | Database, schema or file system error | Retry once if the code is busy. Otherwise report it. |

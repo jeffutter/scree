@@ -2,6 +2,10 @@
 //! serde_json has no `preserve_order`; the other tests parse into `Value`,
 //! which ignores key order, so only this file catches a reordering.
 //! Regenerate with `GOLDEN_BLESS=1 cargo nextest run --test golden`.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "test code reads the environment and reports skips on stderr; the lint targets production code"
+)]
 
 mod common;
 

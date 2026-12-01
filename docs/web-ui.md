@@ -13,16 +13,16 @@ It prints `scree web: listening on http://127.0.0.1:PORT` to stderr and logs one
 ## Find the running server
 
 ```sh
-scree web status          # {"port":N,"url":"http://127.0.0.1:N"}
+scree web status          # {"version":"X","pid":N,"port":N,"url":"http://127.0.0.1:N"}
 scree web status --text   # http://127.0.0.1:N
 ```
 
-While it serves, the server answers on a unix socket at `<database path>.sock` (mode 0600) and holds a lock on `<database path>.sock.lock` ([ADR 0005](adr/0005-find-the-web-server-through-a-unix-socket.md), `src/web/control.rs`). So:
+While it serves, the server answers on a unix socket at `<database path>.sock` (mode 0600) and holds a lock on `<database path>.sock.lock` ([ADR 0005](adr/0005-find-the-web-server-through-a-unix-socket.md), `src/web/control.rs`, protocol in `belay-discovery`). So:
 
 - `status` finds only the server using the same database (`--db`, `SCREE_DB` or `XDG_DATA_HOME`). With none running it exits 3.
 - One database has at most one server. A second `scree web` on it exits 1 and names the running URL.
 - SIGINT and SIGTERM remove the socket. A killed server leaves it behind; `status` still reports no server and the next start replaces it. The lock file stays.
-- A database path too long for a unix socket (about 100 bytes), or on a filesystem without sockets, makes `scree web` fail at startup.
+- A database path too long for a unix socket (about 100 bytes), or on a filesystem without sockets, makes `scree web` fail at startup with exit 8 (storage); `status` for such a database reports no server.
 - A wildcard bind is reported as the loopback address of the same family.
 
 ## Run at login

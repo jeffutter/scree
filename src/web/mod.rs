@@ -59,9 +59,13 @@ struct AppState {
     live: Arc<Live>,
 }
 
+#[allow(
+    clippy::disallowed_macros,
+    reason = "web kept as is: the listening line and open-network warning go to stderr"
+)]
 async fn serve(state: AppState, cfg: config::Config) -> Result<()> {
     // Held until this returns: it makes this the database's only server.
-    let claim = control::Claim::acquire(&state.db)?;
+    let claim = control::acquire(&state.db)?;
     let addr = cfg.addr;
     let listener = tokio::net::TcpListener::bind(addr)
         .await
@@ -108,7 +112,9 @@ async fn serve(state: AppState, cfg: config::Config) -> Result<()> {
              read and change tickets, there is no login. Use only on a network you trust."
         );
     }
-    claim.serve(control::Status::of(local))?;
+    // After the listener is bound, so the status names its real address. Kept
+    // until this returns: dropping it removes the socket, last of all.
+    let discovery = control::serve(claim, control::Status::of(local))?;
     // Before the listening line: a caller may signal as soon as it reads it.
     let signal = shutdown_signal()?;
     eprintln!("scree web: listening on http://{local}");
@@ -129,6 +135,7 @@ async fn serve(state: AppState, cfg: config::Config) -> Result<()> {
         () = signalled => Ok(()),
     };
     watcher_stop.store(true, Ordering::Relaxed);
+    drop(discovery);
     result
 }
 

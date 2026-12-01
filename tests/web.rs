@@ -1,4 +1,8 @@
 //! Library-level tests for the web UI's create-from-pick function.
+#![allow(
+    clippy::disallowed_macros,
+    reason = "test code reads the environment and reports skips on stderr; the lint targets production code"
+)]
 
 mod common;
 
@@ -377,9 +381,16 @@ fn status_prints_the_live_url_as_json_and_text() {
     assert_ne!(w.port(), 0);
     let json = e.run(&["web", "status"]);
     assert!(json.status.success(), "{json:?}");
+    // The wire shape is {version, pid, port, url}; the first two are new
+    // since the port to belay-discovery.
     assert_eq!(
         String::from_utf8_lossy(&json.stdout),
-        format!("{{\"port\":{},\"url\":\"{url}\"}}\n", w.port())
+        format!(
+            "{{\"version\":\"{}\",\"pid\":{},\"port\":{},\"url\":\"{url}\"}}\n",
+            env!("CARGO_PKG_VERSION"),
+            w.pid(),
+            w.port()
+        )
     );
     // An agent may ask too.
     let text = e
@@ -402,6 +413,25 @@ fn a_second_server_on_one_database_exits_1_naming_the_first() {
     assert!(!err.contains("listening on"), "{err}");
     // The refused server left the first one findable.
     assert_eq!(e.ok(&["web", "status"])["port"], w.port());
+}
+
+#[test]
+fn the_socket_is_for_this_user_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let e = Env::new();
+    let _w = e.spawn_web(&[], &[]);
+    let mode = std::fs::metadata(socket(&e)).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600, "{mode:o}");
+}
+
+#[test]
+fn a_file_that_is_not_a_socket_is_left_alone_and_the_server_fails() {
+    let e = Env::new();
+    e.ok(&["list"]);
+    std::fs::write(socket(&e), "keep").unwrap();
+    let out = e.run(&["web", "--port", "0"]);
+    assert_eq!(out.status.code(), Some(8), "{out:?}");
+    assert_eq!(std::fs::read_to_string(socket(&e)).unwrap(), "keep");
 }
 
 #[test]

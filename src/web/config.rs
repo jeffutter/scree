@@ -4,6 +4,8 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 use crate::error::{Error, Result};
+#[cfg(test)]
+use belay_core::Categorize;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
@@ -88,7 +90,7 @@ mod tests {
     fn non_loopback_needs_the_flag_and_names_it() {
         for b in ["0.0.0.0", "192.0.2.1", "::"] {
             let e = Config::parse(b, 80, false).unwrap_err();
-            assert_eq!(e.exit_code(), 2, "{b}");
+            assert_eq!(e.category().exit(), 2, "{b}");
             assert!(e.to_string().contains("--i-know-this-is-open"), "{e}");
             assert!(e.to_string().contains("loopback"), "{e}");
             assert!(Config::parse(b, 80, true).unwrap().open, "{b}");
@@ -100,7 +102,7 @@ mod tests {
         for b in ["example.com", ""] {
             for flag in [false, true] {
                 assert_eq!(
-                    Config::parse(b, 80, flag).unwrap_err().exit_code(),
+                    Config::parse(b, 80, flag).unwrap_err().category().exit(),
                     2,
                     "{b}"
                 );

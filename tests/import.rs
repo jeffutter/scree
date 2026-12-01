@@ -894,7 +894,7 @@ fn a_failure_part_way_rolls_everything_back() {
     );
     let before = dump(&e.db());
     let out = run_import(&e, &target, &file);
-    assert_eq!(out.status.code(), Some(6), "{out:?}");
+    assert_eq!(out.status.code(), Some(8), "{out:?}");
     assert!(out.stdout.is_empty(), "{out:?}");
     assert!(Env::stderr(&out).contains("boom"), "{out:?}");
     assert_eq!(dump(&e.db()), before);

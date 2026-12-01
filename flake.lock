@@ -1,5 +1,37 @@
 {
   "nodes": {
+    "belay": {
+      "inputs": {
+        "crane": [
+          "crane"
+        ],
+        "flake-utils": [
+          "flake-utils"
+        ],
+        "home-manager": [
+          "home-manager"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "rust-overlay": [
+          "rust-overlay"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796156745,
+        "narHash": "sha256-a6hkI1CIt/kw6wkdZ6kW4EdvFSGI4tNTksAp9Eyfmhg=",
+        "owner": "jeffutter",
+        "repo": "belay",
+        "rev": "ecaa7f7e1b9dbaa1f51eb75438d615bd4ea20454",
+        "type": "github"
+      },
+      "original": {
+        "owner": "jeffutter",
+        "repo": "belay",
+        "type": "github"
+      }
+    },
     "crane": {
       "locked": {
         "lastModified": 1794962885,
@@ -71,6 +103,7 @@
     },
     "root": {
       "inputs": {
+        "belay": "belay",
         "crane": "crane",
         "flake-utils": "flake-utils",
         "home-manager": "home-manager",

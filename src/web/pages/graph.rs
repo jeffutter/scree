@@ -17,10 +17,11 @@ use clap::ValueEnum;
 use maud::{Markup, html};
 use rusqlite::Connection;
 
-use crate::cli::{ForWho, ListArgs, Status};
+use crate::cli::{ForWho, Status};
 use crate::error::{Error, Result};
 use crate::graph::{self, Graph};
 use crate::identity::{Identity, Role};
+use crate::ticket::ListRequest;
 use crate::ticket::{self, ScopeFilter};
 use crate::web::AppState;
 use crate::web::error::{LoggedExt, WebError, unreadable};
@@ -174,12 +175,12 @@ fn summary(g: &Graph) -> Markup {
 /// The live part: the graph and its lists, or one state for an empty or
 /// oversized scope.
 pub fn region(conn: &Connection, scope: &Scope, q: &GraphQuery) -> Result<Markup> {
-    let args = ListArgs {
+    let args = ListRequest {
         status: q.statuses(),
         for_who: q.for_who,
         // A graph must not drop tickets silently, so there is no limit.
         limit: Some(u32::MAX),
-        ..ListArgs::default()
+        ..ListRequest::default()
     };
     let list = ticket::list_in(conn, &scope.filter, &args, &identity())?;
     if list.tickets.is_empty() {

@@ -5,7 +5,7 @@ use std::path::Path;
 use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
-use crate::cli::{ForWho, ListArgs, NewStatus, NextArgs, ScopeArgs, Status};
+use crate::cli::{ForWho, NewStatus, Status};
 use crate::db;
 use crate::error::{Error, Result};
 use crate::identity::Identity;
@@ -14,7 +14,7 @@ use crate::model::{
     Decision, ListResult, NextResult, ProjectRef, Subtask, Ticket, TicketDetail,
 };
 use crate::project::{self, Project};
-use crate::scope::{self, Scope, path_str};
+use crate::scope::{self, Scope, ScopeSel, path_str};
 use uuid::Uuid;
 
 /// SQL for a ticket's display id; needs aliases `t` (ticket) and `p` (its
@@ -113,6 +113,49 @@ pub fn parse_id(s: &str) -> Result<TicketId> {
         number,
         sub,
     })
+}
+
+/// What a list read asks for. The command line, the web UI and the TUI each
+/// build one; nothing here parses.
+#[derive(Debug, Default)]
+pub struct ListRequest {
+    /// Default draft, ready and active
+    pub status: Vec<Status>,
+    pub for_who: Option<ForWho>,
+    /// Only tickets claimed by this caller
+    pub mine: bool,
+    /// Default 50
+    pub limit: Option<u32>,
+    /// Only tickets done at or after this time: `Nd`, `Nh`, `Nm` or an RFC 3339
+    /// timestamp. Applies before `limit`.
+    pub done_since: Option<String>,
+    pub scope: ScopeSel,
+    /// Include archived tickets
+    pub archived: bool,
+    /// Only the subtasks of this ticket
+    pub parent: Option<String>,
+    /// Only blocked tickets
+    pub blocked: bool,
+    /// Only Available tickets: ready, unblocked and first among siblings
+    pub available: bool,
+    /// Only active tickets whose claim has not been touched for `older_than`
+    pub stale: bool,
+    /// With `stale`: `Nd`, `Nh`, `Nm` or an RFC 3339 timestamp. Default 4h
+    pub older_than: Option<String>,
+    /// Only tickets whose id, title or description contains this text.
+    /// Case-insensitive for ASCII letters; `%` and `_` match themselves.
+    /// Blank means no filter.
+    pub search: Option<String>,
+}
+
+/// What `next` asks for.
+#[derive(Debug, Default)]
+pub struct NextRequest {
+    /// Whose tickets to pick from; defaults to the caller's Role
+    pub for_who: Option<ForWho>,
+    /// Default 1
+    pub limit: Option<u32>,
+    pub scope: ScopeSel,
 }
 
 pub struct NewTicket<'a> {
@@ -1322,7 +1365,7 @@ fn reparent(tx: &Connection, row: i64, change: ParentChange, who: &Identity) -> 
 
 /// `old` followed by `new`, separated by a blank line.
 /// Trims both sides so whitespace already in the stored row cannot produce a stray blank line.
-/// Callers guard against an empty `new` before reaching here (`text_arg` for stdin,
+/// Callers guard against an empty `new` before reaching here (the adapter's stdin read,
 /// `edit()` for `--append`); the `new.is_empty()` branch normalises whitespace-only input.
 fn appended(old: &str, new: &str) -> String {
     let old = old.trim();
@@ -1486,13 +1529,13 @@ fn root_project(conn: &Connection, root: &Path) -> Result<Option<Project>> {
     project::find_by_root(conn, &path_str(root)?)
 }
 
-fn resolve_where(conn: &Connection, cwd: &Path, a: &ScopeArgs) -> Result<Option<Where>> {
+fn resolve_where(conn: &Connection, cwd: &Path, a: &ScopeSel) -> Result<Option<Where>> {
     if a.all_projects {
         return Ok(Some(Where::All));
     }
     if let Some(p) = &a.project_root {
         let full = cwd.join(p);
-        let found = match scope::detect(&full) {
+        let found = match scope::detect(&full)? {
             Scope::Checkout { root } | Scope::Worktree { root, .. } => root_project(conn, &root)?,
             Scope::Unscoped => project::find_by_path(conn, &full)?,
         };
@@ -1501,7 +1544,7 @@ fn resolve_where(conn: &Connection, cwd: &Path, a: &ScopeArgs) -> Result<Option<
             None => Err(Error::NotFound(format!("no Project at {}", p.display()))),
         };
     }
-    let (project, worktree) = match scope::detect(cwd) {
+    let (project, worktree) = match scope::detect(cwd)? {
         Scope::Unscoped => (Some(project::local(conn)?), None),
         Scope::Checkout { root } => (root_project(conn, &root)?, None),
         Scope::Worktree { root, worktree } => {
@@ -1525,7 +1568,7 @@ fn resolve_where(conn: &Connection, cwd: &Path, a: &ScopeArgs) -> Result<Option<
 pub(crate) fn scope_project(
     conn: &Connection,
     cwd: &Path,
-    a: &ScopeArgs,
+    a: &ScopeSel,
 ) -> Result<Option<Option<i64>>> {
     Ok(resolve_where(conn, cwd, a)?.map(|w| where_project(&w)))
 }
@@ -1631,7 +1674,7 @@ pub fn stale_cutoff(conn: &Connection, older_than: Option<&str>) -> Result<Strin
 pub fn list(
     conn: &Connection,
     cwd: &Path,
-    a: &ListArgs,
+    a: &ListRequest,
     identity: &Identity,
 ) -> Result<ListResult> {
     let scope = resolve_where(conn, cwd, &a.scope)?;
@@ -1644,7 +1687,7 @@ pub fn list(
 pub fn list_in(
     conn: &Connection,
     filter: &ScopeFilter,
-    a: &ListArgs,
+    a: &ListRequest,
     identity: &Identity,
 ) -> Result<ListResult> {
     let scope = resolve_filter(conn, filter)?;
@@ -1654,7 +1697,7 @@ pub fn list_in(
 fn list_where(
     conn: &Connection,
     scope: Option<&Where>,
-    a: &ListArgs,
+    a: &ListRequest,
     identity: &Identity,
 ) -> Result<ListResult> {
     let Some((conds, args)) = list_conds(conn, scope, a, identity)? else {
@@ -1673,7 +1716,7 @@ fn list_where(
 pub fn count_in(
     conn: &Connection,
     filter: &ScopeFilter,
-    a: &ListArgs,
+    a: &ListRequest,
     identity: &Identity,
 ) -> Result<u64> {
     let scope = resolve_filter(conn, filter)?;
@@ -1702,7 +1745,7 @@ pub fn count_in(
 fn list_conds(
     conn: &Connection,
     scope: Option<&Where>,
-    a: &ListArgs,
+    a: &ListRequest,
     identity: &Identity,
 ) -> Result<Option<(Vec<String>, Vec<Sql>)>> {
     let Some((mut conds, mut args)) = scope.map(where_conds) else {
@@ -1777,7 +1820,7 @@ fn role_default(who: &Identity) -> ForWho {
 fn pool_conds(
     conn: &Connection,
     cwd: &Path,
-    scope: &ScopeArgs,
+    scope: &ScopeSel,
     for_who: ForWho,
     blocked: bool,
 ) -> Result<Option<(Vec<String>, Vec<Sql>)>> {
@@ -1812,7 +1855,7 @@ fn count(conn: &Connection, conds: &[String], args: Vec<Sql>) -> Result<i64> {
 /// counts Available human tickets an agent is not shown; `blocked_pending`
 /// (only when nothing is Available) counts tickets held back by a blocker
 /// alone.
-pub fn next(conn: &Connection, cwd: &Path, a: &NextArgs, who: &Identity) -> Result<NextResult> {
+pub fn next(conn: &Connection, cwd: &Path, a: &NextRequest, who: &Identity) -> Result<NextResult> {
     let scope = resolve_where(conn, cwd, &a.scope)?;
     next_where(conn, scope.as_ref(), a, who)
 }
@@ -1821,7 +1864,7 @@ pub fn next(conn: &Connection, cwd: &Path, a: &NextArgs, who: &Identity) -> Resu
 pub fn next_in(
     conn: &Connection,
     filter: &ScopeFilter,
-    a: &NextArgs,
+    a: &NextRequest,
     who: &Identity,
 ) -> Result<NextResult> {
     let scope = resolve_filter(conn, filter)?;
@@ -1831,7 +1874,7 @@ pub fn next_in(
 fn next_where(
     conn: &Connection,
     scope: Option<&Where>,
-    a: &NextArgs,
+    a: &NextRequest,
     who: &Identity,
 ) -> Result<NextResult> {
     let for_who = a.for_who.unwrap_or_else(|| role_default(who));
@@ -1875,7 +1918,7 @@ fn next_where(
 pub fn start_next(
     conn: &mut Connection,
     cwd: &Path,
-    scope: &ScopeArgs,
+    scope: &ScopeSel,
     for_who: Option<ForWho>,
     who: &Identity,
 ) -> Result<TicketDetail> {
@@ -2082,7 +2125,7 @@ pub fn move_tree(conn: &mut Connection, id: &str, target: MoveTarget) -> Result<
             }
             MoveTarget::Root => None,
             MoveTarget::Worktree(path) => {
-                let (root, worktree) = match scope::detect(path) {
+                let (root, worktree) = match scope::detect(path)? {
                     Scope::Unscoped => {
                         return Err(Error::Refused(format!(
                             "{} is not inside a git repository",

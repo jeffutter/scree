@@ -1,44 +1,32 @@
 //! The control socket: how the CLI finds the running `scree web` (ADR 0005).
 //!
-//! The server listens on a unix socket whose path is derived from the database
-//! path, so the server and any CLI using the same database agree on it with no
-//! configuration. The protocol is one request line and one response line per
-//! connection. The only request is `status`; the response is a JSON
-//! [`Status`], or `{"error": "..."}` for anything else.
-//!
-//! Ownership of the socket is an exclusive lock on a file beside it, held for
-//! the server's lifetime, so one database has at most one server. The kernel
-//! drops the lock when the process exits for any reason, which makes a socket
-//! file left by a killed server safe to replace.
+//! The protocol, the lock and the socket belong to `belay-discovery`: the
+//! server listens on `<db>.sock`, holds `<db>.sock.lock` for its lifetime, and
+//! answers `status` with a [`ServerStatus`] (`version`, `pid` and the fields of
+//! [`Status`], flattened). This module is scree's side of it: what the status
+//! says (where the listener is) and how failures map to scree's errors.
 
-use std::ffi::OsString;
-use std::fs::{File, TryLockError};
-use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::os::unix::fs::{FileTypeExt, PermissionsExt};
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::{Path, PathBuf};
-use std::thread;
-use std::time::Duration;
+use std::path::Path;
 
+use belay_discovery::{Bound, Claim, ServerStatus};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 
-const STATUS_REQUEST: &str = "status";
-/// Bounds on what either side will read, and how long it will wait.
-const MAX_REQUEST_BYTES: u64 = 64;
-const MAX_RESPONSE_BYTES: u64 = 4096;
-const TIMEOUT: Duration = Duration::from_secs(2);
-
-/// Where a running server can be reached. Fields are alphabetical: this is
-/// also the JSON `scree web status` prints.
+/// What `scree web status` reports, beside the server's `version` and `pid`:
+/// where a running server can be reached.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Status {
     pub port: u16,
     /// Base URL of the web UI, as a browser on this machine can open it.
     pub url: String,
 }
+
+/// The reply of `scree web status`: [`Status`] with the server's version and pid.
+#[derive(Clone, Debug, Serialize)]
+#[serde(transparent)]
+pub struct Reply(pub ServerStatus<Status>);
 
 impl Status {
     /// The status of a server bound to `addr` (the real address, after a
@@ -59,174 +47,58 @@ impl Status {
     }
 }
 
-fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
-    let mut s = OsString::from(path);
-    s.push(suffix);
-    PathBuf::from(s)
-}
-
-/// The socket of the server for the database at `db`: `<db>.sock`.
-fn socket_path(db: &Path) -> PathBuf {
-    with_suffix(db, ".sock")
-}
-
-fn is_socket(path: &Path) -> std::io::Result<bool> {
-    Ok(std::fs::symlink_metadata(path)?.file_type().is_socket())
-}
-
-/// The exclusive right to serve one database. Dropping it removes the socket
-/// file, then releases the lock.
-pub(crate) struct Claim {
-    socket: PathBuf,
-    _lock: File,
-}
-
-impl Claim {
-    /// Take the lock, or fail naming the server that already holds it.
-    pub(crate) fn acquire(db: &Path) -> Result<Claim> {
-        let socket = socket_path(db);
-        let lock_path = with_suffix(&socket, ".lock");
-        let fail =
-            |e: std::io::Error| Error::Other(format!("cannot lock {}: {e}", lock_path.display()));
-        let lock = File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&lock_path)
-            .map_err(fail)?;
-        match lock.try_lock() {
-            Ok(()) => Ok(Claim {
-                socket,
-                _lock: lock,
-            }),
-            Err(TryLockError::WouldBlock) => {
-                // The holder may not be listening yet, or any more.
-                let at = match query(db) {
-                    Ok(Some(s)) => format!(" at {}", s.url),
-                    _ => String::new(),
-                };
-                Err(Error::Other(format!(
-                    "a scree web server{at} is already serving {}",
-                    db.display()
-                )))
-            }
-            Err(TryLockError::Error(e)) => Err(fail(e)),
+/// Take the right to serve the database at `db`, or fail naming the server
+/// that already holds it (exit 1). Other failures are storage errors.
+pub(crate) fn acquire(db: &Path) -> Result<Claim> {
+    Claim::acquire(db).map_err(|e| match e {
+        belay_discovery::Error::AlreadyServing { db, holder } => {
+            let at = holder
+                .and_then(|h| h.app.get("url").and_then(|u| u.as_str().map(str::to_owned)))
+                .map(|url| format!(" at {url}"))
+                .unwrap_or_default();
+            Error::Other(format!(
+                "a scree web server{at} is already serving {}",
+                db.display()
+            ))
         }
-    }
-
-    /// Bind the socket, usable by this user only, and answer `status` on it
-    /// from a thread. The thread is not joined: it only waits in `accept`, and
-    /// the process ending stops it.
-    pub(crate) fn serve(&self, status: Status) -> Result<()> {
-        let path = &self.socket;
-        let fail =
-            |e: std::io::Error| Error::Other(format!("cannot listen on {}: {e}", path.display()));
-        // Holding the lock means any socket here is a dead server's. Anything
-        // else at this path is not ours to delete; bind then fails on it.
-        match is_socket(path) {
-            Ok(true) => std::fs::remove_file(path).map_err(fail)?,
-            Ok(false) => {}
-            Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(e) => return Err(fail(e)),
-        }
-        let listener = UnixListener::bind(path).map_err(fail)?;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).map_err(fail)?;
-        thread::Builder::new()
-            .spawn(move || answer(&listener, &status))
-            .map_err(fail)?;
-        Ok(())
-    }
+        other => other.into(),
+    })
 }
 
-impl Drop for Claim {
-    fn drop(&mut self) {
-        if is_socket(&self.socket).unwrap_or(false) {
-            let _ = std::fs::remove_file(&self.socket);
-        }
-    }
-}
-
-fn answer(listener: &UnixListener, status: &Status) {
-    for stream in listener.incoming() {
-        match stream {
-            Ok(stream) => {
-                let status = status.clone();
-                // A client that stalls or hangs up, or a thread that cannot
-                // start, only loses that answer.
-                let _ = thread::Builder::new().spawn(move || reply(stream, &status));
-            }
-            // Accept fails transiently (e.g. out of descriptors); do not spin.
-            Err(_) => thread::sleep(Duration::from_millis(100)),
-        }
-    }
-}
-
-fn reply(mut stream: UnixStream, status: &Status) -> std::io::Result<()> {
-    stream.set_read_timeout(Some(TIMEOUT))?;
-    stream.set_write_timeout(Some(TIMEOUT))?;
-    let mut request = String::new();
-    BufReader::new((&stream).take(MAX_REQUEST_BYTES)).read_line(&mut request)?;
-    let response = match request.trim_end() {
-        STATUS_REQUEST => serde_json::to_string(status)?,
-        _ => r#"{"error":"unknown request"}"#.to_string(),
-    };
-    writeln!(stream, "{response}")
+/// Bind the socket and start answering `status` with `status` on the runtime
+/// that is running. The returned [`Bound`] must be kept until the server's own
+/// listeners have stopped; dropping it removes the socket.
+pub(crate) fn serve(claim: Claim, status: Status) -> Result<Bound> {
+    let bound = claim.bind()?;
+    let answerer = bound.answerer(&ServerStatus::current(env!("CARGO_PKG_VERSION"), status))?;
+    tokio::spawn(answerer.run());
+    Ok(bound)
 }
 
 /// Ask the server for the database at `db` where it is. `None` means no server
 /// is running; a server that cannot be asked or answers badly is an error.
 /// Touches neither the database nor the lock.
-pub fn query(db: &Path) -> Result<Option<Status>> {
-    let path = socket_path(db);
-    let fail = |e: &dyn std::fmt::Display| {
-        Error::Other(format!(
-            "cannot ask the scree web server at {}: {e}",
-            path.display()
-        ))
-    };
-    let mut stream = match UnixStream::connect(&path) {
-        Ok(s) => s,
-        // No socket, a dead server's socket, or a path too long to have ever
-        // been bound.
-        Err(e)
-            if matches!(
-                e.kind(),
-                ErrorKind::NotFound
-                    | ErrorKind::NotADirectory
-                    | ErrorKind::ConnectionRefused
-                    | ErrorKind::InvalidInput
-            ) =>
-        {
-            return Ok(None);
-        }
-        Err(e) => return Err(fail(&e)),
-    };
-    let mut response = String::new();
-    stream
-        .set_read_timeout(Some(TIMEOUT))
-        .and_then(|()| stream.set_write_timeout(Some(TIMEOUT)))
-        .and_then(|()| writeln!(stream, "{STATUS_REQUEST}"))
-        .and_then(|()| BufReader::new(stream.take(MAX_RESPONSE_BYTES)).read_line(&mut response))
-        .map_err(|e| fail(&e))?;
-    serde_json::from_str(&response)
-        .map(Some)
-        .map_err(|e| fail(&format!("bad response: {e}")))
+pub fn query(db: &Path) -> Result<Option<Reply>> {
+    Ok(belay_discovery::query(db)?.map(Reply))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use belay_core::Categorize;
+    use std::io::{Read, Write};
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::path::PathBuf;
 
     fn status() -> Status {
         Status::of("127.0.0.1:1".parse().unwrap())
     }
 
-    #[test]
-    fn socket_sits_beside_the_database() {
-        assert_eq!(
-            socket_path(Path::new("/d/scree.db")),
-            PathBuf::from("/d/scree.db.sock")
-        );
+    fn socket_path(db: &Path) -> PathBuf {
+        let mut s = db.as_os_str().to_owned();
+        s.push(".sock");
+        s.into()
     }
 
     #[test]
@@ -244,38 +116,69 @@ mod tests {
     }
 
     #[test]
-    fn no_socket_and_a_stale_socket_mean_no_server() {
+    fn the_wire_shape_is_version_pid_port_url() {
+        let json = serde_json::to_string(&ServerStatus::current("1.2.3", status())).unwrap();
+        assert_eq!(
+            json,
+            format!(
+                "{{\"version\":\"1.2.3\",\"pid\":{},\"port\":1,\"url\":\"http://127.0.0.1:1\"}}",
+                std::process::id()
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn no_socket_and_a_stale_socket_mean_no_server() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("s.db");
-        assert_eq!(query(&db).unwrap(), None);
+        assert!(query(&db).unwrap().is_none());
         drop(UnixListener::bind(socket_path(&db)).unwrap());
         assert!(socket_path(&db).exists());
-        assert_eq!(query(&db).unwrap(), None);
+        assert!(query(&db).unwrap().is_none());
         // A new server replaces it, and removes its own on the way out.
-        let claim = Claim::acquire(&db).unwrap();
-        claim.serve(status()).unwrap();
-        assert_eq!(query(&db).unwrap(), Some(status()));
-        drop(claim);
+        let bound = serve(acquire(&db).unwrap(), status()).unwrap();
+        let reply = tokio::task::spawn_blocking({
+            let db = db.clone();
+            move || query(&db)
+        })
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+        let reply = reply.0;
+        assert_eq!(reply.app, status());
+        assert_eq!(reply.pid, Some(std::process::id()));
+        assert_eq!(reply.version.as_deref(), Some(env!("CARGO_PKG_VERSION")));
+        let mode = std::fs::metadata(socket_path(&db))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+        drop(bound);
         assert!(!socket_path(&db).exists());
     }
 
-    #[test]
-    fn a_second_claim_is_refused_until_the_first_drops() {
+    #[tokio::test]
+    async fn a_second_claim_is_refused_until_the_first_drops() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("s.db");
-        let first = Claim::acquire(&db).unwrap();
-        first.serve(status()).unwrap();
-        let Err(e) = Claim::acquire(&db) else {
+        let first = serve(acquire(&db).unwrap(), status()).unwrap();
+        let Err(e) = tokio::task::spawn_blocking({
+            let db = db.clone();
+            move || acquire(&db)
+        })
+        .await
+        .unwrap() else {
             panic!("second claim succeeded");
         };
-        assert_eq!(e.exit_code(), 1);
+        assert_eq!(e.category().exit(), 1);
         assert!(
             e.to_string()
                 .contains("at http://127.0.0.1:1 is already serving"),
             "{e}"
         );
         drop(first);
-        Claim::acquire(&db).unwrap();
+        acquire(&db).unwrap();
     }
 
     #[test]
@@ -283,22 +186,45 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("s.db");
         std::fs::write(socket_path(&db), "keep").unwrap();
-        let claim = Claim::acquire(&db).unwrap();
-        assert!(claim.serve(status()).is_err());
-        drop(claim);
+        let claim = acquire(&db).unwrap();
+        let Err(e) = claim.bind() else {
+            panic!("bound over a regular file");
+        };
+        assert_eq!(e.category().exit(), 8);
         assert_eq!(std::fs::read_to_string(socket_path(&db)).unwrap(), "keep");
+        // A client takes it for no server (connect to a regular file is refused).
+        assert!(query(&db).unwrap().is_none());
     }
 
     #[test]
-    fn an_unknown_request_is_answered_with_an_error() {
+    fn a_path_too_long_for_a_socket_is_a_storage_error_for_the_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("x".repeat(200)).join("s.db");
+        std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+        let claim = acquire(&db).unwrap();
+        let Err(e) = claim.bind() else {
+            panic!("bound a path longer than sun_path");
+        };
+        assert_eq!(e.category().exit(), 8);
+        // Asking about such a database finds no server.
+        assert!(query(&db).unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn an_unknown_request_is_answered_with_an_error() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("s.db");
-        let claim = Claim::acquire(&db).unwrap();
-        claim.serve(status()).unwrap();
-        let mut s = UnixStream::connect(socket_path(&db)).unwrap();
-        s.write_all(b"nonsense\n").unwrap();
-        let mut r = String::new();
-        s.read_to_string(&mut r).unwrap();
+        let _bound = serve(acquire(&db).unwrap(), status()).unwrap();
+        let path = socket_path(&db);
+        let r = tokio::task::spawn_blocking(move || {
+            let mut s = UnixStream::connect(path).unwrap();
+            s.write_all(b"nonsense\n").unwrap();
+            let mut r = String::new();
+            s.read_to_string(&mut r).unwrap();
+            r
+        })
+        .await
+        .unwrap();
         assert_eq!(r, "{\"error\":\"unknown request\"}\n");
     }
 }

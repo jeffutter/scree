@@ -30,7 +30,7 @@ Command grammar for v1. Vocabulary is in `../GLOSSARY.md`, storage in `data-mode
 ## Projects and keys
 
 - A Project is a repository's root checkout path. It is created the first time a write happens in that repo. Reads never create one.
-- Detection uses `git rev-parse`. Bare repos and submodules count as outside any repo.
+- Detection uses `git rev-parse` through belay-git. Bare repos count as outside any repo; a submodule is its own Project. If git cannot run, the command fails with a storage error (exit 8) rather than guessing `LOCAL`.
 - Key: the initials of the directory name when it has two or more words (split on anything not `A-Z0-9`), else its first three characters; upper-cased, padded with `X` to 2 and clamped to 5. A taken key gets the smallest numeric suffix from 2 (`MA`, `MA2`), trimming the base to stay within 5.
 - `--key` is accepted only when the Project is first seen and must be `A-Z0-9`, 2 to 5 characters, and free (`LOCAL` is taken). Afterwards it is refused (exit 4).
 - Writes: inside a repo, the ticket goes to that Project and Worktree. Outside, `--project PATH` names a repo or linked worktree to write to (ignored inside a repo); with neither, the ticket is an unscoped `LOCAL` ticket.
@@ -94,13 +94,13 @@ Command grammar for v1. Vocabulary is in `../GLOSSARY.md`, storage in `data-mode
 - `archive ID` / `unarchive ID`: for tickets the automatic sweep never touches. Allowed in any status. Archiving a parent archives its subtasks and unarchiving it restores them; a subtask of an archived parent cannot be unarchived alone (exit 4). Repeating the call is a no-op.
 - `sweep [--dry-run]`: reports on stdout; exits 1 when a Project is skipped. The Project is the one named by the global `--project PATH`, else the one the caller is in, else every Project with a root. Each report entry is a closed Worktree: `archived` counts done tickets archived as they were, `abandoned` counts open tickets abandoned (with a `scree` comment) and archived.
 - `project relink OLD NEW`: points a Project at a moved root path.
-- `skill [--check PATH]`: prints SKILL.md; `--check` exits 1 when the installed copy is stale.
+- `skill [--check PATH]`: prints SKILL.md; `--check` prints `{"path":...,"state":"current|different|missing"}` (text: `state: path`) and exits 1 when the installed copy is stale or missing. A file that cannot be read is exit 8.
 
 Every command that changes a ticket prints the updated ticket in the `show` shape. There is no `delete`: a ticket is abandoned, never removed.
 
 ### Text arguments
 
-Every text argument (title, description, plan, criterion text, comment body, abandon reason, evidence) is a plain argument, or exactly `-` for stdin, so a bare dash never reaches storage as content. An empty stdin read, a failed one, or one that is not UTF-8 is a usage error (exit 2) naming the argument; pass an empty literal (`""`) where clearing is intended. Text may begin with a hyphen without escaping (`--description "- a"`, `comment add ID "- note"`); an option value that is itself a flag, such as `edit ID --description --plan p`, is not accepted as text. There is no `$EDITOR` mode and no file flag.
+Every text argument (title, description, plan, criterion text, comment body, abandon reason, evidence, handoff, decision question, option, answer, rationale) is a plain argument, exactly `-` for stdin, or, except for a title, `--<name>-file PATH` (`-` there is also stdin), so a bare dash never reaches storage as content. Text is stored as given: it is not trimmed, and a stdin or file read loses one trailing newline. An empty stdin or file read, a second read of stdin in one command, or stdin that is a terminal is a usage error (exit 2) naming the argument; bytes that are not UTF-8 are also a usage error; text over its size limit (1 MiB for a description, plan, comment, evidence, handoff or rationale; 64 KiB for a criterion, reason, question, option or answer; 4 KiB for a title) is an `invalid` error (exit 4). Pass an empty literal (`""`) where clearing is intended. Text may begin with a hyphen without escaping (`--description "- a"`, `comment add ID "- note"`). There is no `$EDITOR` mode.
 
 ### Interactive UI
 
@@ -108,7 +108,7 @@ Every text argument (title, description, plan, criterion text, comment body, aba
 
 `web [--port N] [--bind ADDR] [--i-know-this-is-open]`: serves a browser UI. `--port` defaults to 7733 (0 picks a free port); `--bind` defaults to 127.0.0.1 and a non-loopback address is refused unless `--i-know-this-is-open` is given (there is no login). It always runs as Role human (`--role` and `SCREE_ROLE` are ignored) and never runs the sweep. One database has at most one server: a second `web` on it exits 1, whatever its port, and names the running URL. Behaviour: [web-ui.md](web-ui.md).
 
-`web status`: prints where the server for this database is, as `{"port":N,"url":"http://..."}`, or as the bare URL in text, so `open "$(scree web status --text)"` works. It exits 3 when no server runs, and neither opens nor creates the database. Any Role may run it. Options of `web` itself cannot be combined with it, and `--db` and the other global options go before `web` or after `status`.
+`web status`: prints where the server for this database is, as `{"version":"X","pid":N,"port":N,"url":"http://..."}` (`version` and `pid` are left out when the server is an older scree that does not send them), or as the bare URL in text, so `open "$(scree web status --text)"` works. It exits 3 when no server runs, and neither opens nor creates the database. Any Role may run it. Options of `web` itself cannot be combined with it, and `--db` and the other global options go before `web` or after `status`.
 
 The flake's `homeManagerModules.default` runs `web --port` as a user service (launchd on macOS, systemd on Linux) (`services.scree-web`), with the port from `services.scree-web.port` (default 7733); see [web-ui.md](web-ui.md#run-at-login).
 
@@ -156,6 +156,6 @@ Array order is part of the contract. Top-level tickets are sorted by `(position,
 | 1 | generic failure; `skill --check` when stale; `import` when it skipped records (the rest were imported) |
 | 2 | usage error |
 | 3 | not found |
-| 4 | refused by a rule: blocked, open criteria, open subtasks, human-only, cycle, cross-Project |
+| 4 | refused by a rule (`refused`: blocked, open criteria, open subtasks, human-only, cycle, cross-Project) or content rejected (`invalid`: a path that is not UTF-8 or not a git root) |
 | 5 | conflict: already active, claim lost. The caller may retry or pick another ticket |
-| 6 | database or migration error |
+| 8 | storage or busy: database, migration, schema or file system error, a database that cannot be located, an unreadable working directory |

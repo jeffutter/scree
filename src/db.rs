@@ -1,11 +1,12 @@
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use rusqlite::functions::FunctionFlags;
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use rusqlite::{Connection, Transaction};
 use uuid::{NoContext, Timestamp, Uuid};
 
-use crate::error::{Error, Result};
+use crate::error::Result;
+#[cfg(test)]
+use belay_core::Categorize;
 
 /// Ordered, forward-only migrations. `user_version` equals the number applied.
 const MIGRATIONS: &[&str] = &[
@@ -19,114 +20,60 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/008_uuid.sql"),
 ];
 
+/// The schema: the migrations above and the SQL function migration 8 calls.
+const DATABASE: belay_sqlite::Database = belay_sqlite::Database {
+    migrations: MIGRATIONS,
+    setup: register_uuid_v7,
+};
+
 /// Pick the database path: flag, then `SCREE_DB`, then `$XDG_DATA_HOME`,
-/// then `$HOME/.local/share`. Pure so tests need no global env mutation.
-pub fn resolve_path(
-    flag: Option<PathBuf>,
-    scree_db: Option<String>,
-    xdg_data_home: Option<String>,
-    home: Option<String>,
-) -> Result<PathBuf> {
-    let nonempty = |s: Option<String>| s.filter(|s| !s.is_empty());
-    if let Some(p) = flag {
-        return Ok(p);
-    }
-    if let Some(p) = nonempty(scree_db) {
-        return Ok(PathBuf::from(p));
-    }
-    let base = match (nonempty(xdg_data_home), nonempty(home)) {
-        (Some(x), _) => PathBuf::from(x),
-        (None, Some(h)) => PathBuf::from(h).join(".local/share"),
-        (None, None) => {
-            return Err(Error::Other(
-                "cannot locate database: set --db, SCREE_DB, XDG_DATA_HOME or HOME".into(),
-            ));
-        }
-    };
-    Ok(base.join("scree").join("scree.db"))
+/// then `$HOME/.local/share`.
+pub fn resolve_path(flag: Option<PathBuf>, env: &belay_core::Env) -> Result<PathBuf> {
+    Ok(belay_sqlite::resolve_path(
+        &crate::TOOL,
+        flag.as_deref(),
+        env,
+    )?)
 }
 
 /// Resolve the path from the real environment.
 pub fn resolve_path_from_env(flag: Option<PathBuf>) -> Result<PathBuf> {
-    resolve_path(
-        flag,
-        std::env::var("SCREE_DB").ok(),
-        std::env::var("XDG_DATA_HOME").ok(),
-        std::env::var("HOME").ok(),
-    )
+    resolve_path(flag, &belay_cli::env_from_process())
 }
 
 /// Open (creating the parent directory and file if needed), configure and
 /// migrate the database. A database newer than this binary is refused before
 /// anything is changed.
 pub fn open(path: &Path) -> Result<Connection> {
-    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        std::fs::create_dir_all(parent)?;
-    }
-    let mut conn = Connection::open(path)?;
-    conn.busy_timeout(Duration::from_millis(5000))?;
-    conn.pragma_update(None, "foreign_keys", "ON")?;
-    // journal_mode returns a row, so it must be read back.
-    conn.pragma_update_and_check(None, "journal_mode", "WAL", |r| r.get::<_, String>(0))?;
-    migrate(&mut conn)?;
-    Ok(conn)
+    Ok(DATABASE.open(path)?)
 }
 
-fn migrate(conn: &mut Connection) -> Result<()> {
-    let supported = MIGRATIONS.len() as i64;
-    let current: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if current > supported {
-        return Err(Error::SchemaTooNew {
-            found: current,
-            supported,
-        });
-    }
-    if current == supported {
-        return Ok(());
-    }
-    register_uuid_v7(conn)?;
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    // Re-read inside the write lock: another process may have migrated meanwhile.
-    let current: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if current > supported {
-        return Err(Error::SchemaTooNew {
-            found: current,
-            supported,
-        });
-    }
-    for sql in &MIGRATIONS[current as usize..] {
-        tx.execute_batch(sql)?;
-    }
-    // PRAGMA values cannot be bound.
-    tx.execute_batch(&format!("PRAGMA user_version = {supported}"))?;
-    tx.commit()?;
-    Ok(())
+/// Open an existing database for reading only: no create, no migration.
+pub fn open_read_only(path: &Path) -> Result<Connection> {
+    Ok(DATABASE.open_read_only(path)?)
 }
 
 /// `uuid_v7(unix_seconds)` for the backfill in migration 8. Not deterministic:
 /// every call yields a new value. A NULL (unparsable time) or negative argument
 /// is an error, so the migration rolls back rather than inventing a time.
-fn register_uuid_v7(conn: &Connection) -> Result<()> {
+fn register_uuid_v7(conn: &Connection) -> rusqlite::Result<()> {
     conn.create_scalar_function("uuid_v7", 1, FunctionFlags::SQLITE_UTF8, |ctx| {
         let seconds: i64 = ctx.get(0)?;
         let seconds =
             u64::try_from(seconds).map_err(|e| rusqlite::Error::UserFunctionError(Box::new(e)))?;
         Ok(Uuid::new_v7(Timestamp::from_unix(NoContext, seconds, 0)).to_string())
-    })?;
-    Ok(())
+    })
 }
 
 /// Run `f` inside `BEGIN IMMEDIATE`; commit on Ok, roll back on Err.
 pub fn write<T>(conn: &mut Connection, f: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let out = f(&tx)?;
-    tx.commit()?;
-    Ok(out)
+    belay_sqlite::write(conn, f)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::Error;
     use rusqlite::types::Value;
 
     fn temp_db() -> (tempfile::TempDir, PathBuf) {
@@ -135,48 +82,53 @@ mod tests {
         (dir, path)
     }
 
-    fn s(v: &str) -> Option<String> {
-        Some(v.to_string())
+    fn env(vars: &[(&str, &str)]) -> belay_core::Env {
+        let mut e = belay_core::Env::default();
+        for (k, v) in vars {
+            e.vars.insert((*k).into(), (*v).into());
+        }
+        e
     }
 
     #[test]
     fn path_precedence() {
+        let all = [
+            ("SCREE_DB", "/env.db"),
+            ("XDG_DATA_HOME", "/xdg"),
+            ("HOME", "/home"),
+        ];
         let flag = Some(PathBuf::from("/flag.db"));
         assert_eq!(
-            resolve_path(flag, s("/env.db"), s("/xdg"), s("/home")).unwrap(),
+            resolve_path(flag, &env(&all)).unwrap(),
             PathBuf::from("/flag.db")
         );
         assert_eq!(
-            resolve_path(None, s("/env.db"), s("/xdg"), s("/home")).unwrap(),
+            resolve_path(None, &env(&all)).unwrap(),
             PathBuf::from("/env.db")
         );
         assert_eq!(
-            resolve_path(None, None, s("/xdg"), s("/home")).unwrap(),
+            resolve_path(None, &env(&all[1..])).unwrap(),
             PathBuf::from("/xdg/scree/scree.db")
         );
         assert_eq!(
-            resolve_path(None, s(""), s(""), s("/home")).unwrap(),
+            resolve_path(
+                None,
+                &env(&[("SCREE_DB", ""), ("XDG_DATA_HOME", ""), ("HOME", "/home")])
+            )
+            .unwrap(),
             PathBuf::from("/home/.local/share/scree/scree.db")
         );
-        assert!(resolve_path(None, None, None, None).is_err());
+        assert!(resolve_path(None, &env(&[])).is_err());
     }
 
     #[test]
-    fn open_sets_pragmas_and_migrates() {
+    fn open_enforces_foreign_keys_and_migrates() {
         let (_d, path) = temp_db();
         let conn = open(&path).unwrap();
         let fk: i64 = conn
             .query_row("PRAGMA foreign_keys", [], |r| r.get(0))
             .unwrap();
         assert_eq!(fk, 1);
-        let jm: String = conn
-            .query_row("PRAGMA journal_mode", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(jm, "wal");
-        let bt: i64 = conn
-            .query_row("PRAGMA busy_timeout", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(bt, 5000);
         let uv: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
@@ -240,7 +192,9 @@ mod tests {
             c.execute_batch("PRAGMA user_version = 99").unwrap();
         }
         match open(&path) {
-            Err(e @ Error::SchemaTooNew { found: 99, .. }) => assert_eq!(e.exit_code(), 6),
+            Err(e @ Error::Database(belay_sqlite::Error::SchemaTooNew { found: 99, .. })) => {
+                assert_eq!(e.category().exit(), 8)
+            }
             other => panic!("expected SchemaTooNew, got {other:?}"),
         }
     }
