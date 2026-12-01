@@ -13,6 +13,8 @@ let
   cfg = config.services.scree-web;
   isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
   isLinux = pkgs.stdenv.hostPlatform.isLinux;
+  inherit (import (pkgs.path + "/nixos/lib/utils.nix") { inherit config lib pkgs; })
+    escapeSystemdExecArgs;
 in
 {
   options.services.scree-web = {
@@ -78,7 +80,10 @@ in
       systemd.user.services.scree-web = {
         Unit.Description = "scree web server";
         Service = {
-          ExecStart = [ "${cfg.package}/bin/scree" "web" "--port" (toString cfg.port) ] ++ cfg.extraArgs;
+          # One string: Home Manager writes a list as one ExecStart line for
+          # each word, which systemd refuses.
+          ExecStart = escapeSystemdExecArgs
+            ([ "${cfg.package}/bin/scree" "web" "--port" (toString cfg.port) ] ++ cfg.extraArgs);
           Restart = "always";
           RestartSec = "5";
           Environment = [

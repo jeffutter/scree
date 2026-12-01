@@ -83,6 +83,7 @@
         # Evaluate the Home Manager module for both Linux and Darwin homes.
         # Uses a stub scree package so cross-eval doesn't need the real binary.
         # Asserts expected declarations; dumps both as JSON for inspection.
+        # A Linux host also builds its own unit file and checks the rendered lines.
         home-module-check =
           let
             stubScree = pkgs.writeShellScriptBin "scree" "";
@@ -102,6 +103,7 @@
                     services.scree-web = {
                       enable = true;
                       package = stubScree;
+                      extraArgs = [ "--bind" "0.0.0.0" ];
                     };
                   }
                 ];
@@ -110,6 +112,19 @@
             darwinCfg = evalFor "aarch64-darwin";
             linuxJson = builtins.toJSON linuxCfg.config.systemd.user.services.scree-web;
             darwinJson = builtins.toJSON darwinCfg.config.launchd.agents.scree-web.config;
+            # Only a Linux host can build the unit file that Home Manager renders.
+            checkUnit =
+              let
+                unit = (evalFor system).config.xdg.configFile."systemd/user/scree-web.service".source;
+              in
+              ''
+                cp ${unit} $out/scree-web.service
+                if [[ $(grep -c '^ExecStart=' $out/scree-web.service) != 1 ]]; then
+                  echo "FAIL: scree-web.service must have one ExecStart line"
+                  cat $out/scree-web.service >&2
+                  exit 1
+                fi
+              '';
           in
           pkgs.runCommand "home-module-check"
             {
@@ -117,7 +132,7 @@
               passAsFile = [ "linuxJson" "darwinJson" ];
               inherit linuxJson darwinJson;
             }
-            ''
+            (''
               mkdir $out
 
               # Linux assertions
@@ -131,6 +146,10 @@
               jq -e '.Service.Environment | any(startswith("PATH=") and contains("git"))' \
                 < "$linuxJsonPath" > /dev/null \
                 || { echo "FAIL: Linux PATH with git"; exit 1; }
+              jq -e '.Service.ExecStart
+                  | length == 1 and (.[0] | contains("7733") and contains("--bind") and contains("0.0.0.0"))' \
+                < "$linuxJsonPath" > /dev/null \
+                || { echo "FAIL: Linux ExecStart is not one entry with every word"; jq .Service.ExecStart "$linuxJsonPath" >&2; exit 1; }
 
               # Darwin assertions
               jq -e '.KeepAlive == true' < "$darwinJsonPath" > /dev/null \
@@ -141,7 +160,8 @@
               cp "$linuxJsonPath" $out/linux.json
               cp "$darwinJsonPath" $out/darwin.json
               echo "home-module-check passed" > $out/result.txt
-            '';
+            ''
+            + lib.optionalString pkgs.stdenv.hostPlatform.isLinux checkUnit);
       in
       {
         packages = {
