@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 const src = readFileSync(new URL("./main.js", import.meta.url), "utf8");
 const from = src.indexOf("// --- pure begin ---"), to = src.indexOf("// --- pure end ---");
 assert(from > 0 && to > from, "markers not found in main.js");
-const PURE_NAMES = ["STATUS_ORDER", "criteriaPercent", "groupByStatus", "classifyError", "doneRecent", "chips", "countsLine", "listArgs", "shortClaimer", "applyFilters", "showArgs", "detailModel", "tuiArgv", "COLUMNS", "BOARD_COLUMNS", "OPEN_STATUSES", "LABELS", "boardListArgs", "boardModel", "boardCounts", "projectFolded", "nextBoardFold", "machineLabel", "worktreeLabel", "scopeLabel", "cellVisible", "CELL_LIMIT", "CLOSED_STATUSES", "SETTLEABLE", "COMMANDS", "TRANSITIONS", "transitionsFor", "statusLabel", "isBuilt", "WRITE_FLAGS", "ABANDON_REASON", "statusArgs", "editArgs", "editErrors", "commentEditArgs", "commentErrors", "addArgs", "criteriaLines", "CREATE_STATUSES", "textFlag", "parseScreeError", "SECTIONS", "boardHeadline", "boardColumns", "OPTIONAL_COLUMNS", "decisionsArgs", "decisionId", "answerArgs", "answerErrors", "indicatorLabel"];
-const { STATUS_ORDER, criteriaPercent, groupByStatus, classifyError, doneRecent, chips, countsLine, listArgs, shortClaimer, applyFilters, showArgs, detailModel, tuiArgv, COLUMNS, BOARD_COLUMNS, OPEN_STATUSES, LABELS, boardListArgs, boardModel, boardCounts, projectFolded, nextBoardFold, machineLabel, worktreeLabel, scopeLabel, cellVisible, CELL_LIMIT, CLOSED_STATUSES, SETTLEABLE, COMMANDS, TRANSITIONS, transitionsFor, statusLabel, isBuilt, WRITE_FLAGS, ABANDON_REASON, statusArgs, editArgs, editErrors, commentEditArgs, commentErrors, addArgs, criteriaLines, CREATE_STATUSES, textFlag, parseScreeError, SECTIONS, boardHeadline, boardColumns, OPTIONAL_COLUMNS, decisionsArgs, decisionId, answerArgs, answerErrors, indicatorLabel } = new Function(
+const PURE_NAMES = ["STATUS_ORDER", "criteriaPercent", "groupByStatus", "classifyError", "doneRecent", "chips", "countsLine", "listArgs", "shortClaimer", "applyFilters", "showArgs", "detailModel", "tuiArgv", "COLUMNS", "BOARD_COLUMNS", "OPEN_STATUSES", "LABELS", "boardListArgs", "boardModel", "boardCounts", "projectFolded", "nextBoardFold", "machineLabel", "worktreeLabel", "scopeLabel", "cellVisible", "CELL_LIMIT", "CLOSED_STATUSES", "SETTLEABLE", "COMMANDS", "TRANSITIONS", "transitionsFor", "statusLabel", "isBuilt", "WRITE_FLAGS", "ABANDON_REASON", "statusArgs", "editArgs", "editErrors", "commentEditArgs", "commentAddArgs", "commentErrors", "addArgs", "criteriaLines", "CREATE_STATUSES", "textFlag", "parseScreeError", "SECTIONS", "boardHeadline", "boardColumns", "OPTIONAL_COLUMNS", "decisionsArgs", "decisionId", "answerArgs", "answerErrors", "indicatorLabel"];
+const { STATUS_ORDER, criteriaPercent, groupByStatus, classifyError, doneRecent, chips, countsLine, listArgs, shortClaimer, applyFilters, showArgs, detailModel, tuiArgv, COLUMNS, BOARD_COLUMNS, OPEN_STATUSES, LABELS, boardListArgs, boardModel, boardCounts, projectFolded, nextBoardFold, machineLabel, worktreeLabel, scopeLabel, cellVisible, CELL_LIMIT, CLOSED_STATUSES, SETTLEABLE, COMMANDS, TRANSITIONS, transitionsFor, statusLabel, isBuilt, WRITE_FLAGS, ABANDON_REASON, statusArgs, editArgs, editErrors, commentEditArgs, commentAddArgs, commentErrors, addArgs, criteriaLines, CREATE_STATUSES, textFlag, parseScreeError, SECTIONS, boardHeadline, boardColumns, OPTIONAL_COLUMNS, decisionsArgs, decisionId, answerArgs, answerErrors, indicatorLabel } = new Function(
   `${src.slice(from, to)}; return { ${PURE_NAMES.join(", ")} };`)();
 
 // Compile the pure region again with these edits applied, for the mutant runs below. Throws if an
@@ -600,6 +600,16 @@ const MUTANTS = {
   assert(!popup.includes("on_key_down"), "a Popup ignores key handlers; the view root handles Escape");
 }
 
+// The counter view draws nothing, whatever the count.
+{
+  const start = src.indexOf("  renderIndicator(t) {"), end = src.indexOf("  boardTab() {");
+  assert(start > 0 && end > start, "renderIndicator not found in main.js class body");
+  const o = new (new Function("indicatorLabel", "location", "div", `"use strict"; return class {${src.slice(start, end)}};`)(
+    (n) => `${n}`, () => ({ on: null }), () => "empty"))();
+  Object.assign(o, { silent: true, queue: () => ({ rows: [{}] }) });
+  assert.equal(o.renderIndicator({}), "empty");
+}
+
 console.log("ok");
 
 // Run mutants: if SCREE_MUTANT is set, run just that one (for debugging). Otherwise run all
@@ -655,6 +665,39 @@ assert(!isBuilt(["--json", "--role", "human", "comment", "edit", "SCR-1", "7", "
   assert(!mut.isBuilt(mut.commentEditArgs(CT, CC, "new")), "mutant: ungated comment edit is detected");
 }
 console.log("comment edit tests ok");
+
+// Comment add: gated argv, and the editor methods run against stubbed host calls.
+assert.deepEqual(commentAddArgs(CT, "- a list\n- body"), ["--json", "--role", "human", "comment", "add", "SCR-1", "- a list\n- body"]);
+assert(isBuilt(commentAddArgs(CT, "x")), "commentAddArgs output passes the gate");
+{
+  const start = src.indexOf("  commentKey(ce) {"), end = src.indexOf("  createFields() {");
+  assert(start > 0 && end > start, "comment methods not found in main.js class body");
+  const host = { location: () => ({ cwd: "/r", on: null }), commentErrors, commentEditArgs, commentAddArgs };
+  const Methods = new Function(...Object.keys(host), `"use strict"; return class {${src.slice(start, end)}};`)(...Object.values(host));
+  const tasks = [];
+  const cx = { notify() {}, spawn(f) { tasks.push(f(cx)); } };
+  const settle = () => Promise.all(tasks.splice(0));
+  let refusal = new Error("database is locked");
+  const o = Object.assign(new Methods(), {
+    detail: { id: "SCR-1", data: CT }, edit: null, commentEdit: null, commentDrafts: new Map(), calls: [],
+    commentState: { v: "", set_value(x) { this.v = x; }, value() { return this.v; }, focus() {} },
+    viewFocus: { focus() {} }, key: () => "k", writeOpts: () => ({}), refresh() {}, async fetchDetail() {},
+    async scree(argv) { this.calls.push(argv); if (refusal) throw refusal; },
+  });
+  o.startCommentAdd(cx);
+  assert.equal(o.commentState.value(), "", "a new comment starts empty");
+  o.saveCommentEdit(cx);
+  assert.deepEqual([o.commentEdit.error, o.calls.length], ["comment must not be empty", 0]);
+  o.commentState.set_value("hello"); o.saveCommentEdit(cx); await settle();
+  assert.deepEqual([o.commentEdit.error, o.commentState.value()], ["database is locked", "hello"], "a refusal keeps the text");
+  refusal = null; o.saveCommentEdit(cx); await settle();
+  assert.deepEqual(o.calls.at(-1), commentAddArgs(CT, "hello"));
+  assert.deepEqual([o.commentEdit, o.commentState.value()], [null, ""]);
+  // The blank-id guard still holds for existing comments: it must not open a new-comment editor.
+  o.startCommentEdit({ id: null, body: "b" }, cx);
+  assert.equal(o.commentEdit, null);
+}
+console.log("comment add tests ok");
 
 // Decisions: the queue read and the answer write, pinned argv by argv.
 const DR = { number: 1, id: "D-1", project: { key: "SCR", root: "/r" }, question: "Q?", options: ["a", "b"], recommendation: "a", tickets: [], unblocks: 0 };

@@ -208,6 +208,10 @@ function commentEditArgs(ticket, comment, body) {
   if (String(body ?? "") === String(comment?.body ?? "")) return null;
   return build([...WRITE_FLAGS, "comment", "edit", String(ticket?.id), String(comment?.id), String(body)]);
 }
+// A new comment on `ticket`. The same commentErrors check comes first.
+function commentAddArgs(ticket, body) {
+  return build([...WRITE_FLAGS, "comment", "add", String(ticket?.id), String(body)]);
+}
 function commentErrors(body) {
   return ["", "-"].includes(String(body ?? "").trim()) ? [{ field: "comment", message: "comment must not be empty" }] : [];
 }
@@ -432,7 +436,7 @@ function answerArgs(row, { choice, text, rationale } = {}) {
 function indicatorLabel(n) { return n > 0 ? `${n} decision${n === 1 ? "" : "s"}` : null; }
 // --- pure end ---
 
-// Scree mod: one mod, three modes via props.view ("panel" | "board" | "indicator"). Data comes
+// Scree mod: one mod, picked by props.view ("panel" | "board" | "indicator" | "counter"). Data comes
 // only from scree's JSON output through exec; the sqlite file is never opened here.
 //
 // The flake's herdr-mod package replaces @scree@ with the store path of the scree it was built
@@ -502,6 +506,10 @@ export default class Scree extends View {
     // init receives no props for a layout block; the host exposes them through props().
     const view = (props ?? layoutProps())?.view;
     this.mode = ["board", "indicator"].includes(view) ? view : "panel";
+    // "counter" is the indicator without the pill: it only keeps the shared open count current, for a
+    // layout that shows the number elsewhere (a tab-bar button).
+    this.silent = view === "counter";
+    if (this.silent) this.mode = "indicator";
     this.open = []; this.done = []; this.board = []; this.error = null; this.loaded = false; this.context = null; this.bin = null;
     this.loading = false; this.parked = new Map();
     this.allWorktrees = store.get("allWorktrees", false) === true;
@@ -531,8 +539,9 @@ export default class Scree extends View {
     this.planState = TextareaState.new({ placeholder: "Plan" });
     this.descState.set_auto_grow(4, 12); this.planState.set_auto_grow(4, 12);
     for (const st of [this.titleState, this.descState, this.planState]) st.on("change", (_e, cx) => this.saveDraft(cx));
-    // Comment edit: one comment at a time. this.commentEdit is {ticket, comment, error, saving}; the
-    // draft is keyed by ticket and comment id so a failed save or a poll never loses the typed text.
+    // Comment editor: one at a time, for an existing comment or a new one. this.commentEdit is
+    // {ticket, comment, error, saving} with comment null for a new one; the draft is keyed by ticket
+    // and comment id so a failed save or a poll never loses the typed text.
     this.commentEdit = null; this.commentDrafts = new Map();
     this.commentState = TextareaState.new({ placeholder: "Comment" });
     this.commentState.set_auto_grow(3, 10);
@@ -745,19 +754,24 @@ export default class Scree extends View {
     });
   }
 
-  commentKey(ce) { return JSON.stringify([this.context, ce.ticket.id, ce.comment.id]); }
+  commentKey(ce) { return JSON.stringify([this.context, ce.ticket.id, ce.comment ? ce.comment.id : "new"]); }
 
   startCommentEdit(comment, cx) {
+    if (comment.id !== null) this.openCommentEditor(comment, cx);
+  }
+  startCommentAdd(cx) { this.openCommentEditor(null, cx); }
+
+  openCommentEditor(comment, cx) {
     const ticket = this.detail?.data;
-    if (!ticket || comment.id === null || this.edit || this.commentEdit) return;
+    if (!ticket || this.edit || this.commentEdit) return;
     this.commentEdit = { ticket, comment, error: null, saving: false };
     this.menu = null; this.notice = null;
-    this.commentState.set_value(this.commentDrafts.get(this.commentKey(this.commentEdit)) ?? comment.body);
+    this.commentState.set_value(this.commentDrafts.get(this.commentKey(this.commentEdit)) ?? comment?.body ?? "");
     this.commentState.focus();
     cx.notify();
   }
 
-  // Leaves comment edit and empties the widget; the draft goes too when `discard` (cancel, save).
+  // Leaves the comment editor and empties the widget; the draft goes too when `discard` (cancel, save).
   leaveCommentEdit(discard = true) {
     const ce = this.commentEdit;
     if (!ce) return;
@@ -774,7 +788,7 @@ export default class Scree extends View {
     const body = this.commentState.value();
     const errors = commentErrors(body);
     if (errors.length) { ce.error = errors.map((x) => x.message).join("; "); cx.notify(); return; }
-    const args = commentEditArgs(ce.ticket, ce.comment, body);
+    const args = ce.comment ? commentEditArgs(ce.ticket, ce.comment, body) : commentAddArgs(ce.ticket, body);
     if (!args) { this.leaveCommentEdit(); cx.notify(); return; }
     ce.saving = true; ce.error = null; cx.notify();
     const loc = location(), context = this.key(), id = ce.ticket.id;
@@ -1168,11 +1182,13 @@ export default class Scree extends View {
 
   renderIndicator(t) {
     const label = indicatorLabel(this.queue(location().on)?.rows.length ?? 0);
-    if (!label) return div();
-    return h_flex().id("scree-indicator").flex_none().px(10).py(4).gap(6).items_center().rounded(12).border_1().border_color(t.working)
-      .bg(t.raised).text_color(t.working).text_size(12).font_weight(600).cursor_pointer().hover((s) => s.bg(t.hover))
+    if (!label || this.silent) return div();
+    // Herdr draws the frame of a floating block, so this is the bare content. 16px keeps the framed
+    // pill inside a 42px tab bar: 12px inset + 5px padding each side + this row.
+    return h_flex().id("scree-indicator").flex_none().h(16).px(8).gap(5).items_center().rounded(4)
+      .text_color(t.working).text_size(11).font_weight(600).cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { cx.stop_propagation(); this.showDecisions(); })
-      .child(svg("mods/scree/scree.svg").size(14).flex_none().text_color(t.working))
+      .child(svg("mods/scree/scree.svg").size(12).flex_none().text_color(t.working))
       .child(label);
   }
 
@@ -1382,18 +1398,33 @@ export default class Scree extends View {
   // One comment: its header (author, time, "(edited)", Edit), then the body, or the inline editor
   // when this is the comment being edited.
   commentRow(t, c) {
-    const ce = this.commentEdit, editing = ce && ce.comment.id === c.id && ce.ticket.id === this.detail?.id;
+    const ce = this.commentEdit, editing = ce?.comment && ce.comment.id === c.id && ce.ticket.id === this.detail?.id;
     const canEdit = c.id !== null && !this.edit && !this.commentEdit;
     const head = h_flex().gap(6).items_center()
       .child(div().flex_1().min_w(0).text_size(11).text_color(t.dim).child(`${c.author}${c.role ? ` (${c.role})` : ""} ${c.created_at}${c.edited_at ? " (edited)" : ""}`))
       .when(canEdit, (el) => el.child(div().id(`scree-comment-edit-${c.id}`).flex_none().px(6).py(1).rounded(4).text_size(11)
         .text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => { cx.stop_propagation(); this.startCommentEdit(c, cx); }).child("Edit")));
     if (!editing) return v_flex().gap(1).py(3).child(head).child(div().text_size(12).child(c.body));
-    const k = formKit(t);
-    return v_flex().gap(6).py(3).child(head)
+    return v_flex().gap(6).py(3).child(head).child(this.commentEditor(t, c.id, "Save"));
+  }
+
+  // The textarea, refusal and buttons of the open comment editor. `key` keeps element ids apart.
+  commentEditor(t, key, saveText) {
+    const ce = this.commentEdit, k = formKit(t);
+    return v_flex().gap(6)
       .child(k.box(Textarea.new(this.commentState)))
       .when(Boolean(ce.error), (el) => el.child(k.error("scree-comment-error", ce.error)))
-      .child(k.footer(`scree-comment-save-${c.id}`, ce.saving ? "Saving..." : "Save", (cx) => this.saveCommentEdit(cx), `scree-comment-cancel-${c.id}`, (cx) => this.cancelCommentEdit(cx)));
+      .child(k.footer(`scree-comment-save-${key}`, ce.saving ? "Saving..." : saveText, (cx) => this.saveCommentEdit(cx), `scree-comment-cancel-${key}`, (cx) => this.cancelCommentEdit(cx)));
+  }
+
+  // Under the comments: the "Add comment" control, or the editor while a new comment is being typed.
+  // Nothing while another editor is open.
+  commentAdd(t) {
+    const ce = this.commentEdit;
+    if (ce && !ce.comment && ce.ticket.id === this.detail?.id) return div().py(3).child(this.commentEditor(t, "new", "Add"));
+    if (ce || this.edit) return null;
+    return h_flex().py(3).child(div().id("scree-comment-add").flex_none().px(8).py(2).rounded(6).text_size(11).border_1().border_color(t.border)
+      .text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => { cx.stop_propagation(); this.startCommentAdd(cx); }).child("Add comment"));
   }
 
   renderDetail(t) {
@@ -1432,7 +1463,7 @@ export default class Scree extends View {
               .child(svg(`mods/scree/mark-${c.checked ? "done" : "ready"}.svg`).size(14).flex_none().text_color(c.checked ? t.done : t.idle))
               .child(div().flex_1().min_w(0).text_size(12).child(`${c.number}. ${c.text}`)))
             .when(Boolean(c.evidence), (el) => el.child(div().pl(20).text_size(11).text_color(t.dim).child(`Evidence: ${c.evidence}`))))),
-        this.detailSection(t, `Comments (${m.comments.length})`, m.comments.map((c) => this.commentRow(t, c))),
+        this.detailSection(t, `Comments (${m.comments.length})`, [...m.comments.map((c) => this.commentRow(t, c)), this.commentAdd(t)].filter(Boolean)),
         this.detailSection(t, "Blocked by", m.blockedBy.map((b) => this.refRow(t, b))),
         this.detailSection(t, "Subtasks", m.subtasks.map((b) => this.refRow(t, b))),
       ].filter(Boolean);
