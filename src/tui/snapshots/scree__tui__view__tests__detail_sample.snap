@@ -56,5 +56,5 @@ scree  |  all Projects  |  agent/jeff  |  8 tickets
 |                                                                              |
 |                                                                              |
 +------------------------------------------------------------------------------+
-[Esc/q] back | [j/k] scroll | [PgUp/PgDn] page | [g/G] top/bottom | [[/]] select
-[Space] check | [n] criterion | [m/M] comment | [X] remove
+[Esc/q] back | [Space] check | [m/M] comment | [?] help | [R] release | [d] done
+[D] force done | [x] abandon | [A] archive | [e/E/P] title/desc/plan

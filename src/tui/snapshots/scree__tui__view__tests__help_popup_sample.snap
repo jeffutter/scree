@@ -61,4 +61,4 @@ scre+help (j/k scroll, Esc closes) - more below---------------------------------
 |x S|  Filter: x                  clear all filters                                 |    |
 +---|  Filter: Esc, Enter         close                                             |----+
 [Ent|  Picker: type               filter tickets                                    |
-[PgU+-------------------------------------------------------------------------------+
+[d] +-------------------------------------------------------------------------------+ quit

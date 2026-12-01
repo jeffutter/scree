@@ -20,16 +20,16 @@ const HINTS: [(&str, &str); 15] = [
     ("Enter", "open"),
     ("Tab", "board/list"),
     ("W", "decisions"),
-    ("h/l", "column"),
-    ("j/k", "row"),
-    ("PgUp/PgDn", "page"),
-    ("g/G", "first/last"),
     ("/", "search"),
     ("f", "filter"),
+    ("h/l", "column"),
+    ("j/k", "row"),
     ("c", "hide closed"),
     ("a", "archived"),
     ("s", "scope"),
     ("S-Up/Down", "reorder"),
+    ("g/G", "first/last"),
+    ("PgUp/PgDn", "page"),
     ("?", "help"),
     ("q", "quit"),
 ];
@@ -118,31 +118,33 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
     ),
 ];
 
+// Footer hint tables are in priority order: on a narrow screen the ones just
+// before `?` are left out first (widgets::hint_lines).
 const HINTS_EDIT: [(&str, &str); 1] = [("e/E/P", "title/desc/plan")];
 
 const HINTS_DETAIL: [(&str, &str); 11] = [
     ("Esc/q", "back"),
-    ("j/k", "scroll"),
-    ("PgUp/PgDn", "page"),
-    ("g/G", "top/bottom"),
-    ("[/]", "select"),
     ("Space", "check"),
-    ("n", "criterion"),
     ("m/M", "comment"),
-    ("X", "remove"),
+    ("n", "criterion"),
+    ("[/]", "select"),
     ("b/B", "add/rm blocker"),
+    ("X", "remove"),
+    ("j/k", "scroll"),
+    ("g/G", "top/bottom"),
+    ("PgUp/PgDn", "page"),
     ("?", "help"),
 ];
 
 const HINTS_DECISIONS: [(&str, &str); 9] = [
     ("Esc/q", "back"),
-    ("j/k", "row"),
-    ("g/G", "first/last"),
     ("y", "accept"),
     ("1-9", "option"),
     ("a", "answer"),
     ("t", "ticket"),
+    ("j/k", "row"),
     ("s", "scope"),
+    ("g/G", "first/last"),
     ("?", "help"),
 ];
 

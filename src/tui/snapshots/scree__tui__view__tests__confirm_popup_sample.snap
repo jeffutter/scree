@@ -14,5 +14,5 @@ scree  |  all Projects  |  agent/jeff  |  8 tickets
 +----------------------------------------------------------------------------------------+
 +done (2)--------------------------------------------------------------------------------+
 +----------------------------------------------------------------------------------------+
-[Enter] open | [Tab] board/list | [W] decisions | [h/l] column | [j/k] row
-[PgUp/PgDn] page | [g/G] first/last | [/] search | [f] filter | [c] hide closed
+[Enter] open | [Tab] board/list | [W] decisions | [/] search | [?] help | [S] start
+[d] done | [D] force done | [x] abandon | [A] archive | [e/E/P] title/desc/plan | [q] quit

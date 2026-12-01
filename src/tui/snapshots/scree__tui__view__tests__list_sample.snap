@@ -20,5 +20,5 @@ scree  |  all Projects  |  agent/jeff  |  10 tickets
 |x abandoned (1)                                                                         |
 |x SCR-1 Typed tickets                                                                   |
 +----------------------------------------------------------------------------------------+
-[Enter] open | [Tab] board/list | [W] decisions | [h/l] column | [j/k] row
-[PgUp/PgDn] page | [g/G] first/last | [/] search | [f] filter | [c] hide closed
+[Enter] open | [Tab] board/list | [W] decisions | [/] search | [?] help | [S] start
+[d] done | [D] force done | [x] abandon | [A] archive | [e/E/P] title/desc/plan | [q] quit

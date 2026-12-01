@@ -13,34 +13,57 @@ use crate::scope::Scope;
 
 const SEP: &str = " | ";
 
-/// Pack `[Key] label` hints greedily into lines no wider than `width`,
-/// separated by " | " (Backlog.md's footer logic). At most two lines; hints
-/// that do not fit on the second are dropped.
+/// Pack `[Key] label` hints greedily into at most two lines no wider than
+/// `width`, separated by " | " (Backlog.md's footer logic).
+///
+/// When they do not all fit, the `?` hint and everything after it stay: that is
+/// the way to every other key, then the actions for the selection. Hints are
+/// dropped from just before `?`, so list the least needed ones last there. Only
+/// a screen too narrow for the kept ones cuts them off at the end.
 pub fn hint_lines(hints: &[(&str, &str)], width: u16, theme: &Theme) -> Vec<Line<'static>> {
-    let width = width as usize;
-    let mut lines: Vec<Vec<Span<'static>>> = vec![vec![]];
-    let mut used = 0usize;
-    for (key, label) in hints {
-        let key_text = format!("[{key}]");
-        let item_w = key_text.chars().count() + 1 + label.chars().count();
-        let sep_w = if used == 0 { 0 } else { SEP.len() };
-        if used > 0 && used + sep_w + item_w > width {
-            if lines.len() == 2 {
-                break;
+    let help = hints.iter().position(|(k, _)| *k == "?").unwrap_or(0);
+    let mut shown = hints.to_vec();
+    for before in (0..=help).rev() {
+        shown = [&hints[..before], &hints[help..]].concat();
+        if wrap_hints(&shown, width).len() <= 2 {
+            break;
+        }
+    }
+    wrap_hints(&shown, width)
+        .into_iter()
+        .take(2)
+        .map(|line| {
+            let mut spans = vec![];
+            for (i, (key, label)) in line.into_iter().enumerate() {
+                if i > 0 {
+                    spans.push(Span::raw(SEP));
+                }
+                spans.push(Span::styled(format!("[{key}]"), theme.key_style()));
+                spans.push(Span::raw(format!(" {label}")));
             }
+            Line::from(spans)
+        })
+        .collect()
+}
+
+/// Greedy line breaking of hints; always at least one line.
+fn wrap_hints<'a>(hints: &[(&'a str, &'a str)], width: u16) -> Vec<Vec<(&'a str, &'a str)>> {
+    let mut lines: Vec<Vec<(&str, &str)>> = vec![vec![]];
+    let mut used = 0;
+    for &(key, label) in hints {
+        // "[key] label"
+        let item = key.chars().count() + label.chars().count() + 3;
+        if used > 0 && used + SEP.len() + item > usize::from(width) {
             lines.push(vec![]);
             used = 0;
         }
-        let cur = lines.last_mut().expect("at least one line");
-        if used > 0 {
-            cur.push(Span::raw(SEP));
-            used += SEP.len();
-        }
-        cur.push(Span::styled(key_text, theme.key_style()));
-        cur.push(Span::raw(format!(" {label}")));
-        used += item_w;
+        used += item + if used == 0 { 0 } else { SEP.len() };
+        lines
+            .last_mut()
+            .expect("at least one line")
+            .push((key, label));
     }
-    lines.into_iter().map(Line::from).collect()
+    lines
 }
 
 /// Rows the footer needs: 1 or 2.
@@ -351,6 +374,27 @@ mod tests {
             assert!(lines.len() <= 2, "width {w}");
             assert_eq!(footer_height(&HINTS, w, &theme) as usize, lines.len());
         }
+    }
+
+    #[test]
+    fn overflow_drops_hints_before_help_and_keeps_the_rest() {
+        let hints = [
+            ("a", "first"),
+            ("b", "second"),
+            ("c", "third"),
+            ("?", "help"),
+            ("r", "ready"),
+            ("q", "quit"),
+        ];
+        assert_eq!(
+            footer(24, &hints),
+            footer(
+                24,
+                &[("a", "first"), ("?", "help"), ("r", "ready"), ("q", "quit")]
+            )
+        );
+        // Too narrow even for the kept ones: help still shows, first.
+        assert!(footer(10, &hints).starts_with("[?] help"));
     }
 
     #[test]
