@@ -1,4 +1,4 @@
-# Sourced by seed.sh and by every tape. Points scree at a throwaway database and
+# Sourced by seed.sh and by the capture scripts. Points scree at a throwaway database and
 # drops the shell into the sample project, so nothing touches your real data.
 DEMO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export DEMO_DIR
@@ -11,7 +11,7 @@ export PS1=$'\n$ '
 export NO_COLOR=
 cd "$DEMO_DIR/.work/shopfront" 2>/dev/null || true
 
-# `claude` as typed on screen, sandboxed for scene 4: Haiku, only the Bash and Skill tools,
+# `claude` as typed on screen, sandboxed for the Claude Code capture: Haiku, only the Bash and Skill tools,
 # only `scree` commands allowed, anything else denied without prompting, no user settings,
 # and no MCP servers. The sample repo is a throwaway, so nothing here
 # can reach real work.

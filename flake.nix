@@ -197,17 +197,19 @@
           ] ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.mold ];
         } // envVars);
 
-        # `nix develop .#demo`: tools to seed and record the demo in demo/.
+        # `nix develop .#demo`: tools to record the terminal captures of demo/video/.
         # scree comes from this flake's package so the recording matches a release build.
         devShells.demo = pkgs.mkShell {
           packages = [
             scree
-            pkgs.vhs
+            pkgs.asciinema-agg
             pkgs.ffmpeg
-            pkgs.ttyd
             pkgs.jq
             pkgs.git
+            pkgs.python3
           ];
+          # The font demo/video draws its terminals in.
+          MAPLE_FONT_DIR = "${pkgs.maple-mono.NF}/share/fonts";
         };
 
         formatter = pkgs.nixpkgs-fmt;

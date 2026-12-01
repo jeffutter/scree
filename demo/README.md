@@ -1,43 +1,39 @@
 # Scree demo
 
-A reproducible, scripted recording of scree in five short scenes. The video is silent; narrate over it with `SCRIPT.md`.
+One silent video of about two and a quarter minutes, composed with [videowright](video/videos/demo/PLAN.md) from recordings of the real binary: [`video/exports/scree-demo.mp4`](video/exports/scree-demo.mp4). On-screen headlines explain each part.
 
-Everything runs against a throwaway database (`SCREE_DB=demo/.work/scree.db`) and a throwaway git repo (`demo/.work/shopfront`), so your real tickets are never touched. `demo/.work` and `demo/out` are gitignored.
+Everything runs against throwaway databases and git repositories, so your real tickets are never touched.
 
-## Use
+## Rebuild
+
+Two steps: record the captures, then render them. Run from the repository root.
 
 ```sh
-nix develop .#demo        # vhs, ffmpeg, ttyd, jq, git, and scree built from this checkout
-demo/record.sh            # all scenes into demo/out/*.mp4
-demo/record.sh 03-tui     # one scene
-demo/seed.sh && source demo/env.sh   # poke at the sample project by hand
+nix develop .#demo -c demo/video/capture.sh        # all captures into demo/video/captures/
+cd demo/video
+videowright init                                    # once per checkout
+videowright render videos/demo/timeline.ts --output exports/scree-demo.mp4
 ```
 
-## Scene 4 (Claude Code)
+Rendering takes about ten minutes. `videowright` (0.4.1 here) is not part of the demo shell, so install it yourself, with `ffmpeg`.
 
-`04-claude` runs the real `claude` CLI, so it needs two things the other scenes do not:
+`capture.sh NAME...` records only those captures; the names are the files in `video/scripts/`, plus `herdr`. Captures are not committed. The rendered video is.
 
-- `claude` signed in on this machine. It runs as Haiku (`claude-haiku-5-5`), so it is quick and cheap.
-- The sample project trusted once. Claude asks about an unfamiliar folder on first run, and trust is remembered per path in `~/.claude.json`. Do it once by hand: `demo/seed.sh claude && source demo/env.sh && claude`, accept the prompt, then `/exit`.
+Two captures need more than the demo shell:
 
-It is sandboxed by the `claude` function in `env.sh`: only the Bash and Skill tools, only `scree *` commands allowed, everything else denied without a prompt, no user settings, no MCP servers, and a throwaway repo as the working directory. Claude's response time varies, so the tape waits on screen text (`Wait+Screen`) instead of fixed sleeps.
+- **`claude`** runs the real Claude Code CLI as Haiku. It needs `claude` signed in, and the sample project trusted once: `demo/seed.sh claude && source demo/env.sh && claude`, accept the prompt, then `/exit`. The `claude` function in `env.sh` sandboxes it: only the Bash and Skill tools, only `scree` commands, no user settings or MCP servers. Claude does not take the same path every time; a take that does not file the ticket fails, so run it again.
+- **`herdr`** needs macOS with Herdr installed. It opens a second Herdr window with its own data and closes it again. It sends no input: a hook in a copy of the mod calls the same functions the buttons call, and the video draws the pointer.
+
+After recording again, watch the result. The headline times in `video/segments/tui` and `video/segments/claude`, and the click points in `video/segments/herdr`, are fixed numbers that a new recording can drift from.
 
 ## Layout
 
-- `seed.sh`: builds the sample project and backlog from nothing. `seed.sh tui` adds what scenes 1 and 2 leave behind; `seed.sh claude` installs the scree skill in the sample project; `seed.sh decisions` leaves one question already waiting for a human.
-- `env.sh`: points scree at the demo database and clears inherited agent/role variables.
-- `scenes/*.tape`: one VHS tape per scene. `common.tape` holds the shared theme and size.
-- `record.sh`: seeds the right state for each scene, then runs `vhs`.
-- `SCRIPT.md`: the narration, with timings.
+- `seed.sh`, `env.sh`: the sample project and backlog, and the variables that point scree at it.
+- `video/scripts/*.py`: one terminal session each. `video/record.py` records it and renders the frames with `agg`.
+- `video/herdr/`: the Herdr screenshots.
+- `video/segments/`, `video/components/`: the scenes. `video/videos/demo/timeline.ts` orders them.
+- `video/styles/signature/`: colours and fonts.
 
-## Publishing the clips
+## Publishing
 
-`demo/out` is gitignored. After re-recording:
-
-1. Refresh the committed copies: `cp demo/out/0*.mp4 docs/videos/`.
-2. Upload each changed clip to GitHub by dragging it into any comment box or the web editor, which gives a `https://github.com/user-attachments/assets/...` URL.
-3. Replace that clip's URL under "Demo" in the top-level README. The README plays the uploaded copies, not the files in `docs/videos/`, so step 1 alone changes nothing a reader sees.
-
-## Status
-
-All five scenes have been recorded. `03-tui.tape` and `04-claude.tape` depend on timing (the live-update delay, Claude's response time), so retune their sleeps if a run looks off. The clips are silent; narrate over them with `SCRIPT.md`.
+The top-level README plays a copy uploaded to GitHub, because GitHub does not play a video file from the repository inside a README. After a new render, drag `video/exports/scree-demo.mp4` into a comment box or the web editor, and put the `https://github.com/user-attachments/assets/...` URL it gives under "Demo" in the top-level README.
