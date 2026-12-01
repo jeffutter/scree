@@ -29,6 +29,10 @@ If a session crashed, its ticket stays `active`. `scree list --stale` shows acti
 
 Exit 5 means your claim was lost, for example another session reclaimed it: pick another ticket. Exit 4 means scree refused: read the message and do not retry with `--force`. `--force` is for humans, or for an agent only when the human said to use it.
 
+Before you create a ticket, check whether the entry is work or a question. A question, a choice or an entry in a list of decisions is recorded with `scree decision add`, never with `scree add`, however its title or criteria are phrased: "Which layout?", "Storage format", "Pick a library" and "decide X" are all Decisions. Being asked to record or capture decisions means Decisions, not tickets. A ticket is for work, and its acceptance criteria check the finished work: a ticket that only holds a question can only be closed by guessing.
+
+A Decision is linked to a ticket: use the one the choice affects. If there is none, first create a draft ticket for the affected work (not for the question), with a criterion on the finished work, then raise the Decision on it. A choice you meet while working that is cheap to reverse needs neither: pick and comment (see Decisions below).
+
 A new ticket needs a title and at least one criterion. Leave `--plan` empty unless the human asked you to plan now; a later planning phase writes it.
 
 Create tickets as `draft`. A human (or an explicit instruction) makes them `ready`, because `next` skips drafts:
@@ -38,8 +42,6 @@ Create tickets as `draft`. A human (or an explicit instruction) makes them `read
 The exception is a subtask added under a ticket you hold, which may be `ready`:
 
     scree add "Add a test" --parent SCR-12 --status ready
-
-An acceptance criterion is a check on finished work, never a question. Do not record an open question or a choice as a ticket whose criterion is "decide X" or "agree on Y": that ticket can only be closed by guessing. Raise a Decision instead (below), linked to the ticket the choice affects.
 
 Decisions are for questions only a human can settle. Raise one only when the choice is costly to reverse; otherwise pick the best option, note it with a comment, and continue.
 

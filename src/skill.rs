@@ -27,8 +27,7 @@ const SLOTS: [(&str, &str); 5] = [
 /// Human and maintenance commands the skill does not document.
 const OMITTED: [&str; 5] = ["skill", "project", "sweep", "archive", "unarchive"];
 
-const DESCRIPTION: &str =
-    "Track and work tickets with scree. Use when picking up, creating or finishing work items.";
+const DESCRIPTION: &str = "Track and work tickets and decisions with scree. Use when picking up, creating or finishing work items, or recording a question or decision.";
 
 /// The prose slots, for tests that check the commands they mention.
 #[cfg(test)]

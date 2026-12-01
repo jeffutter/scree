@@ -152,7 +152,7 @@ pub struct AddArgs {
     /// Plan text, or `-` for stdin (an empty read is an error)
     #[arg(long, allow_hyphen_values = true)]
     pub plan: Option<String>,
-    /// An acceptance criterion, or `-` for stdin; repeatable. A criterion verifies finished work; an open question belongs in `decision add`, not in a "decide X" criterion
+    /// An acceptance criterion, or `-` for stdin; repeatable. A criterion verifies finished work; a question or choice goes in `decision add`, not in a ticket or criterion
     #[arg(long = "criterion", allow_hyphen_values = true)]
     pub criteria: Vec<String>,
     #[arg(long = "for", value_enum, default_value_t = ForWho::Agent)]
@@ -467,7 +467,7 @@ pub enum CommentCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum DecisionCommand {
-    /// Ask a human a question or choice, linked to a ticket, instead of a ticket with a "decide X" criterion; ids are D-<n> per Project (KEY-D-<n> names another Project)
+    /// Record a question or choice for a human, linked to a ticket; use this, never `add`, however the entry is phrased; ids are D-<n> per Project (KEY-D-<n> names another Project)
     Add {
         ticket: String,
         #[arg(allow_hyphen_values = true)]
@@ -513,7 +513,7 @@ pub enum DecisionCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Create a ticket
+    /// Create a ticket for work to be done; never for a question, choice or decision, which goes in `decision add`
     Add(AddArgs),
     /// Print one ticket in full
     Show { id: String },
