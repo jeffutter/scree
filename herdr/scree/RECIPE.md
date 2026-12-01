@@ -37,7 +37,7 @@ Indicator: a rounded pill, 1px `working` border on `raised`, scree icon and "1 d
 - Every write the mod makes: `ready`, `start`, `release`, `draft`, `done`, `abandon`, `reopen`, `edit`, `comment edit`, `add`, `decision answer`, all as `scree --json --role human ...`.
 - Fold, scope and filter state survive restarts through `localStorage` (keys `allWorktrees`, `folded`, `boardFolded`, `boardExpanded`, `filterFor`, `blockedOnly`, `showAbandoned`, default off). `boardFolded` holds explicit user choices only: a key present as a boolean wins over the data, a missing key means a project whose visible tickets are all done (`onlyDone` in `boardModel`) starts folded.
 - Errors: "scree not found on <machine>" when no binary answers, "Not in a scree project", otherwise scree's message. A failed write puts scree's own message in a strip under the header (`theme().blocked`) until the next write succeeds or you change view, so a refusal survives the poll. Empty: "No tickets" or "No tickets match the filters".
-- Escape (with the mod focused) closes the window: the board returns the work area to `work-body`, the panel hides via `layout.hide {id: "panel"}`. An open status menu, edit form or create form takes Escape first. On the Decisions tab Escape steps from a ticket to its Decision, then to the list, then closes the window. Agent statuses do not apply.
+- Escape (with the mod focused) steps back one level: an open status menu closes, then a comment edit or edit form cancels, then a ticket detail returns to the board, panel list or Decision it was opened from; the create form cancels and a Decision returns to its list. With nothing left to step out of, it closes the window: the board returns the work area to `work-body`, the panel hides via `layout.hide {id: "panel"}`. Agent statuses do not apply.
 
 ## Built from
 
@@ -58,7 +58,8 @@ Indicator: a rounded pill, 1px `working` border on `raised`, scree icon and "1 d
 - `herdr-app check` does not exercise the layout or a click; open it in the app.
 - A status mark is a button inside a clickable row, so it stops propagation; if a future GPUI changes click delivery, the fallback is a row of chips under the mark rather than a `Popup`.
 - A root `on_click` that focuses a view's handle takes the keyboard back from a clicked Textarea, so neither the Decision view nor the ticket detail focuses its handle on click.
-- The list, a Decision and a ticket opened from it share one focus handle: focusing a handle before its view is first drawn does not take.
+- Every view shares one focus handle: focusing a handle before its view is first drawn does not take. Leaving a text box refocuses it, or Escape goes nowhere.
+- A `Popup` ignores `on_key_down`, so the view root handles Escape for the status menu.
 - Do not write caches under `mods/`: saving there reloads the mod.
 
 ## Done when

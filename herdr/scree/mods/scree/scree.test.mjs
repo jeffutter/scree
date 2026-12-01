@@ -580,6 +580,26 @@ const MUTANTS = {
   assert(!detail.includes("handle.focus()"), "a click in the detail leaves focus where it landed");
 }
 
+// Escape steps back one level at a time, from whichever view is showing.
+{
+  const start = src.indexOf("  onEscape(e, cx) {"), end = src.indexOf("  onViewClick(cx) {");
+  assert(start > 0 && end > start, "onEscape not found in main.js class body");
+  const o = new (new Function(`"use strict"; return class {${src.slice(start, end)}};`)())();
+  const steps = [];
+  for (const [method, field] of [["dismissMenu", "menu"], ["cancelCommentEdit", "commentEdit"], ["cancelEdit", "edit"], ["closeDetail", "detail"]]) {
+    o[field] = {};
+    o[method] = () => { steps.push(method); o[field] = null; };
+  }
+  o.closeWindow = () => steps.push("closeWindow");
+  const cx = { stop_propagation() {} };
+  o.onEscape({ key: "a" }, cx);
+  assert.deepEqual(steps, [], "other keys do nothing");
+  for (let i = 0; i < 5; i++) o.onEscape({ key: "escape" }, cx);
+  assert.deepEqual(steps, ["dismissMenu", "cancelCommentEdit", "cancelEdit", "closeDetail", "closeWindow"]);
+  const popup = src.slice(src.indexOf("  statusMenu(t, k, status, trigger) {"), src.indexOf("  menuBody(t, k, status) {"));
+  assert(!popup.includes("on_key_down"), "a Popup ignores key handlers; the view root handles Escape");
+}
+
 console.log("ok");
 
 // Run mutants: if SCREE_MUTANT is set, run just that one (for debugging). Otherwise run all

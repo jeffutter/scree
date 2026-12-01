@@ -520,13 +520,11 @@ export default class Scree extends View {
     this.notice = null;
     this.refreshQueued = false;
     // A handle lives longer than a render, so it is made here and never in render().
-    this.menuFocus = cx.focus_handle();
-    this.viewFocus = cx.focus_handle(); // the list and detail roots, so Escape reaches closeWindow
+    this.viewFocus = cx.focus_handle(); // every view's root, so Escape reaches it
     // Edit form: retained widget state made once here, never in render. this.edit is
     // {base, for, error} while editing (base is the Ticket as loaded at startEdit); drafts maps
     // draftKey(id) to the last typed fields so a cancelled or abandoned edit of one Ticket never
     // shows in another. Polls only replace this.detail and never call set_value.
-    this.editHandle = cx.focus_handle();
     this.edit = null; this.drafts = new Map();
     this.titleState = InputState.new({ placeholder: "Title" });
     this.descState = TextareaState.new({ placeholder: "Description" });
@@ -545,7 +543,6 @@ export default class Scree extends View {
     });
     // Create form: same pattern. this.create is {cwd, on, label, from, for, status, error, saving};
     // createDrafts maps draftKey(cwd) to the typed fields so Back-and-return or a failed save keeps text.
-    this.createHandle = cx.focus_handle();
     this.create = null; this.createDrafts = new Map();
     this.createTitle = InputState.new({ placeholder: "Title" });
     this.createDesc = TextareaState.new({ placeholder: "Description" });
@@ -678,6 +675,7 @@ export default class Scree extends View {
     this.detail = { id, data: null, error: null, loading: true };
     this.menu = null;
     this.notice = null;
+    this.viewFocus.focus();
     cx.notify();
     const loc = location(), context = this.key();
     cx.spawn((cx) => this.fetchDetail(id, loc, context, cx));
@@ -717,6 +715,7 @@ export default class Scree extends View {
     if (!this.edit) return;
     const key = this.draftKey(this.edit.base.id);
     this.edit = null;
+    this.viewFocus.focus();
     if (discard) this.drafts.delete(key);
     for (const st of [this.titleState, this.descState, this.planState]) st.set_value("");
   }
@@ -763,6 +762,7 @@ export default class Scree extends View {
     const ce = this.commentEdit;
     if (!ce) return;
     this.commentEdit = null;
+    this.viewFocus.focus();
     if (discard) this.commentDrafts.delete(this.commentKey(ce));
     this.commentState.set_value("");
   }
@@ -822,6 +822,7 @@ export default class Scree extends View {
     if (!this.create) return;
     const key = this.createKey(this.create.cwd);
     this.create = null;
+    this.viewFocus.focus();
     if (discard) this.createDrafts.delete(key);
     for (const st of [this.createTitle, this.createDesc, this.createPlan, this.createCrit]) st.set_value("");
   }
@@ -867,7 +868,7 @@ export default class Scree extends View {
     const header = h_flex().flex_none().px(10).py(8).gap(8).items_center().border_b(1).border_color(t.border)
       .child(back).child(div().flex_1().min_w(0).truncate().font_weight(600).child("New ticket"));
     return v_flex().id("scree-create").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
-      .track_focus(this.createHandle)
+      .track_focus(this.viewFocus)
       .on_key_down((e, cx) => { if (e.key === "escape") { cx.stop_propagation(); this.cancelCreate(cx); } })
       .child(header)
       .child(v_flex().id("scree-body-create").flex_1().min_h(0).overflow_y_scroll().child(this.createForm(t)))
@@ -901,19 +902,27 @@ export default class Scree extends View {
   // another Ticket's replaces this one.
   toggleStatusMenu(id, status, cx) {
     this.menu = this.menu?.id === id ? null : { id, status };
-    if (this.menu) this.menuFocus.focus();
+    if (this.menu) this.viewFocus.focus();
     cx.notify();
   }
 
   dismissMenu(cx) { if (this.menu) { this.menu = null; cx.notify(); } }
 
-  // Escape with nothing else to dismiss (the menu, edit and create handlers stop propagation first)
-  // closes the window: the board hands the work area back to work-body, the panel hides itself.
+  // The board hands the work area back to work-body, the panel hides itself.
   closeWindow() {
     if (this.mode === "board") run("layout.select", { stack: "work-area", child: "work-body" });
     else run("layout.hide", { id: "panel" });
   }
-  onEscape(e, cx) { if (e.key === "escape") { cx.stop_propagation(); this.closeWindow(); } }
+  // Escape steps back one level: the status menu, an open edit, the ticket detail, then the window.
+  onEscape(e, cx) {
+    if (e.key !== "escape") return;
+    cx.stop_propagation();
+    if (this.menu) this.dismissMenu(cx);
+    else if (this.commentEdit) this.cancelCommentEdit(cx);
+    else if (this.edit) this.cancelEdit(cx);
+    else if (this.detail) this.closeDetail(cx);
+    else this.closeWindow();
+  }
   onViewClick(cx) { this.viewFocus.focus(); this.dismissMenu(cx); }
 
   // A menu row: build the command, run it where the Ticket lives, and let runWrite report.
@@ -931,13 +940,11 @@ export default class Scree extends View {
   }
 
   // The anchored surface over a trigger, filled only while that Ticket's menu is the open one. Popup
-  // owns no dismissal and no open state, so the body below carries the Escape handler and each view
-  // puts dismissMenu on its outermost container for the click-outside case.
+  // owns no dismissal and no open state and ignores key handlers, so each view's root handles Escape
+  // (onEscape) and puts dismissMenu on its outermost container for the click-outside case.
   statusMenu(t, k, status, trigger) {
     const open = this.menu?.id === k.id;
     return Popup.new(`scree-status-menu-${k.id}`, trigger).anchor("bottom_left")
-      .track_focus(this.menuFocus)
-      .on_key_down((e, cx) => { if (e.key === "escape") { cx.stop_propagation(); this.dismissMenu(cx); } })
       .when(open, (el) => el.content(this.menuBody(t, k, status)));
   }
 
@@ -1130,9 +1137,8 @@ export default class Scree extends View {
     this.answerState.set_value(""); this.rationaleState.set_value("");
   }
   closeDecision(discard, cx) { this.leaveDecision(discard); this.viewFocus.focus(); cx.notify(); }
-  // The list, a Decision and a ticket opened from it share one focus handle: a handle focused before
-  // its view is first drawn does not take, and Escape must step back without a click in between.
-  underDecision() { return Boolean(this.decision) && this.boardTab() === "decisions"; }
+  // Every view shares one focus handle: a handle focused before its view is first drawn does not
+  // take, and Escape must step back without a click in between.
 
   // On success the row leaves the list at once. A refusal shows scree's message and touches no
   // field; the refetch then marks the Decision gone if someone else settled it.
@@ -1392,7 +1398,6 @@ export default class Scree extends View {
 
   renderDetail(t) {
     const d = this.detail, m = d.data;
-    const handle = this.underDecision() ? this.viewFocus : this.editHandle;
     const back = div().id("scree-back").flex_none().px(8).py(2).rounded(6).text_size(11).border_1().border_color(t.border)
       .text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => (this.edit ? this.cancelEdit(cx) : this.closeDetail(cx))).child("← Back");
     const header = h_flex().flex_none().px(10).py(8).gap(8).items_center().border_b(1).border_color(t.border)
@@ -1433,13 +1438,7 @@ export default class Scree extends View {
       ].filter(Boolean);
     }
     return v_flex().id("scree-detail").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
-      .track_focus(handle)
-      .on_key_down((e, cx) => {
-        if (e.key !== "escape") return;
-        cx.stop_propagation();
-        if (this.commentEdit) this.cancelCommentEdit(cx); else if (this.edit) this.cancelEdit(cx);
-        else if (this.underDecision()) this.closeDetail(cx); else this.closeWindow();
-      })
+      .track_focus(this.viewFocus).on_key_down((e, cx) => this.onEscape(e, cx))
       .on_click((_e, cx) => this.dismissMenu(cx))
       .child(header)
       .when(this.notice, (el) => el.child(this.noticeStrip(t)))
