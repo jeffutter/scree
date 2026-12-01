@@ -4,6 +4,7 @@
 #   seed.sh          the backlog as scene 1 finds it
 #   seed.sh tui      the backlog as scene 3 finds it (after scenes 1 and 2 happened)
 #   seed.sh claude   the base backlog plus the scree skill installed in the sample project
+#   seed.sh decisions  the base backlog plus one question already waiting for a human (scene 5)
 #
 # Always starts from nothing, so every recording is reproducible.
 set -euo pipefail
@@ -61,6 +62,12 @@ if [ "$stage" = "tui" ]; then
       --evidence "covered by tests" >/dev/null
   done
   AGENT_NAME=claude AGENT_SESSION=sess-b agent done "$search" >/dev/null
+fi
+
+if [ "$stage" = "decisions" ]; then
+  limit=$(add "Document the API limits" --status ready)
+  AGENT_NAME=claude AGENT_SESSION=sess-a agent decision add "$limit" "Rate limit per API key or per IP?" \
+    --option "Per API key" --option "Per IP" >/dev/null
 fi
 
 if [ "$stage" = "claude" ]; then

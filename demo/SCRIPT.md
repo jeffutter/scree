@@ -24,6 +24,12 @@ Record the scenes silent (`demo/record.sh`), then read this over them. About 280
 
 Cut point: with this scene the demo is about 2:45. To stay near two minutes, drop scene 2 and let scene 4 carry the agent story, or shorten both.
 
+## Scene 5: an agent asks, a human answers (about 60s) - `05-decisions`
+
+> Sometimes an agent hits a question that isn't its to settle. It records a decision, with the options and the one it recommends, and the ticket is blocked until someone answers. The agent carries on with other work. You see what's waiting at the top of the board, press `W`, and accept the recommendation or pick your own answer. The ticket is free again, and the answer is kept for whoever picks it up.
+
+Not counted in the two minutes: with scenes 4 and 5 the demo runs about 3:45. For a two minute cut, use scenes 1 to 3.
+
 ## Close (1:55 - 2:05) - held on the last frame
 
 > Scree. Tickets for you and your agents, in a file on your disk.
@@ -31,4 +37,4 @@ Cut point: with this scene the demo is about 2:45. To stay near two minutes, dro
 ## Notes
 
 - Scene 2's sleeps are the tightest. If the narration runs long there, lengthen the `Sleep` after `scree done`.
-- Not covered on purpose: worktrees and project scope, `reorder`, the Herdr mod, `scree skill`. Add a line to the open or close if you want them mentioned.
+- Not covered on purpose: worktrees and project scope, `reorder`, the web UI, the Herdr mod, `scree skill`. Add a line to the open or close if you want them mentioned.

@@ -12,13 +12,14 @@ for tool in vhs ffmpeg ttyd jq scree; do
 done
 
 scenes=("$@")
-[ ${#scenes[@]} -gt 0 ] || scenes=(01-backlog 02-agent 03-tui 04-claude)
+[ ${#scenes[@]} -gt 0 ] || scenes=(01-backlog 02-agent 03-tui 04-claude 05-decisions)
 
 for s in "${scenes[@]}"; do
   # Scene 3 opens on the state that scenes 1 and 2 leave behind; the others start from the base backlog.
   case "$s" in
     03-tui) ./seed.sh tui ;;
     04-claude) ./seed.sh claude ;;
+    05-decisions) ./seed.sh decisions ;;
     *) ./seed.sh ;;
   esac
   # Scene 2 expects the wishlist ticket that scene 1 adds on screen.

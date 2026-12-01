@@ -1,6 +1,6 @@
 # Scree demo
 
-A reproducible, scripted recording of scree for a roughly 2 minute demo. The video is silent; narrate over it with `SCRIPT.md`.
+A reproducible, scripted recording of scree in five short scenes. The video is silent; narrate over it with `SCRIPT.md`.
 
 Everything runs against a throwaway database (`SCREE_DB=demo/.work/scree.db`) and a throwaway git repo (`demo/.work/shopfront`), so your real tickets are never touched. `demo/.work` and `demo/out` are gitignored.
 
@@ -24,7 +24,7 @@ It is sandboxed by the `claude` function in `env.sh`: only the Bash and Skill to
 
 ## Layout
 
-- `seed.sh`: builds the sample project and backlog from nothing. `seed.sh tui` adds what scenes 1 and 2 leave behind; `seed.sh claude` installs the scree skill in the sample project.
+- `seed.sh`: builds the sample project and backlog from nothing. `seed.sh tui` adds what scenes 1 and 2 leave behind; `seed.sh claude` installs the scree skill in the sample project; `seed.sh decisions` leaves one question already waiting for a human.
 - `env.sh`: points scree at the demo database and clears inherited agent/role variables.
 - `scenes/*.tape`: one VHS tape per scene. `common.tape` holds the shared theme and size.
 - `record.sh`: seeds the right state for each scene, then runs `vhs`.
@@ -32,8 +32,12 @@ It is sandboxed by the `claude` function in `env.sh`: only the Bash and Skill to
 
 ## Publishing the clips
 
-`demo/out` is gitignored. The clips linked from the top-level README are committed copies in `docs/videos/`; after re-recording, refresh them with `cp demo/out/0*.mp4 docs/videos/`.
+`demo/out` is gitignored. After re-recording:
+
+1. Refresh the committed copies: `cp demo/out/0*.mp4 docs/videos/`.
+2. Upload each changed clip to GitHub by dragging it into any comment box or the web editor, which gives a `https://github.com/user-attachments/assets/...` URL.
+3. Replace that clip's URL under "Demo" in the top-level README. The README plays the uploaded copies, not the files in `docs/videos/`, so step 1 alone changes nothing a reader sees.
 
 ## Status
 
-All four scenes have been recorded. `03-tui.tape` and `04-claude.tape` depend on timing (the live-update delay, Claude's response time), so retune their sleeps if a run looks off. The clips are silent; narrate over them with `SCRIPT.md`.
+All five scenes have been recorded. `03-tui.tape` and `04-claude.tape` depend on timing (the live-update delay, Claude's response time), so retune their sleeps if a run looks off. The clips are silent; narrate over them with `SCRIPT.md`.
