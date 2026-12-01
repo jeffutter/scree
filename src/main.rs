@@ -1,47 +1,96 @@
-use clap::Parser;
-use scree::Outcome;
-use scree::cli::Cli;
-use scree::identity::Env;
+use std::process::ExitCode;
 
-/// An empty `SCREE_*` variable counts as unset. clap reads the environment
-/// itself and rejects an empty value for some arguments, so drop the empty
-/// ones before it parses; this covers every current and future variable.
-fn drop_empty_scree_vars() {
-    let empty: Vec<_> = std::env::vars_os()
-        .filter(|(k, v)| v.is_empty() && k.to_string_lossy().starts_with("SCREE_"))
-        .map(|(k, _)| k)
-        .collect();
-    for k in empty {
-        // SAFETY: called first in main, before any other thread exists.
-        unsafe { std::env::remove_var(k) };
+use belay_cli::{Cli, Parsed, args_from_process, clear_empty_vars, env_from_process};
+use clap::{CommandFactory, Parser};
+use scree::cli::{Cli as OldCli, Command};
+use scree::identity::{self, Env, Role};
+
+use scree::TOOL;
+
+// The same prefix and human name as in `TOOL`.
+belay_cli::global_args!("SCREE", human = "human");
+
+/// Local ticket tracker
+#[derive(Parser)]
+#[command(name = "scree", version)]
+struct Root {
+    #[command(flatten)]
+    global: GlobalArgs,
+
+    /// Project for writes made outside a repo. belay's shared flags have no
+    /// project, so it stays scree's own global (see docs/belay-findings.md).
+    #[arg(long, global = true, env = "SCREE_PROJECT")]
+    project: Option<std::path::PathBuf>,
+
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+impl Parsed for Root {
+    fn globals(&self) -> belay_cli::Globals {
+        self.global.values()
     }
 }
 
-fn main() {
-    drop_empty_scree_vars();
-    let cli = Cli::parse();
-    let cwd = match std::env::current_dir() {
-        Ok(c) => c,
-        Err(e) => {
-            let e = scree::error::Error::Other(format!("cannot read the current directory: {e}"));
-            eprintln!("{}", e.to_json());
-            std::process::exit(e.exit_code());
-        }
+fn main() -> ExitCode {
+    // SAFETY: first in `main`, so no other thread exists.
+    unsafe { clear_empty_vars(TOOL.env_prefix) };
+    let (cli, root) = match Cli::parse::<Root>(&TOOL, args_from_process(), env_from_process()) {
+        Ok(parsed) => parsed,
+        Err(status) => return status,
     };
-    match scree::run(cli, &Env::from_process(), &cwd) {
-        Ok(Outcome::Print(out)) => println!("{out}"),
-        Ok(Outcome::PrintFail(out)) => {
-            println!("{out}");
-            std::process::exit(1);
-        }
-        Ok(Outcome::Quiet) => {}
-        Ok(Outcome::Help) => {
-            print!("{}", scree::help_text());
-            std::process::exit(2);
-        }
-        Err(e) => {
-            eprintln!("{}", e.to_json());
-            std::process::exit(e.exit_code());
-        }
+    shim(cli, root)
+}
+
+/// The Role from `--role` or `SCREE_ROLE`, if either was given.
+fn explicit_role(cli: &Cli, env: &Env) -> Option<Role> {
+    let flags = cli.globals().identity.clone().unwrap_or_default();
+    // belay's globals hold only what the command line typed; the old code let
+    // clap fold the environment variable into the same field.
+    flags
+        .role
+        .map(|r| match r {
+            belay_core::Role::Agent => Role::Agent,
+            belay_core::Role::Human => Role::Human,
+        })
+        .or_else(|| match env.get("SCREE_ROLE") {
+            Some("agent") => Some(Role::Agent),
+            Some("human") => Some(Role::Human),
+            _ => None,
+        })
+}
+
+/// Runs the old `scree::run` from what belay parsed. Output and exit codes
+/// are still the old ones; later tickets move each command onto belay.
+fn shim(cli: Cli, root: Root) -> ExitCode {
+    let cwd = match cli.cwd() {
+        Ok(c) => c,
+        Err(e) => return cli.finish::<scree::output::Reply, _>(Err(e)),
+    };
+    let env = Env::from_process();
+    let globals = cli.globals();
+    let flags = globals.identity.clone().unwrap_or_default();
+    let role = explicit_role(&cli, &env);
+    // Bare `scree` lists tickets for a human at a terminal; anyone else gets
+    // the usage text.
+    if root.command.is_none()
+        && !(identity::resolve_role(role, &env) == Role::Human && env.stdout_tty)
+    {
+        return cli.help_as_usage(Root::command());
     }
+    let old = OldCli {
+        db: globals.db.clone(),
+        role,
+        author: flags
+            .author
+            .or_else(|| env.get("SCREE_AUTHOR").map(String::from)),
+        session: flags
+            .session
+            .or_else(|| env.get("SCREE_SESSION").map(String::from)),
+        project: root.project,
+        json: globals.json,
+        text: globals.text,
+        command: root.command,
+    };
+    cli.finish(scree::run(old, &env, &cwd))
 }

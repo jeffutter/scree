@@ -27,7 +27,7 @@ fn list_on_fresh_db() {
 }
 
 #[test]
-fn newer_schema_exits_6() {
+fn newer_schema_exits_8() {
     let e = Env::new();
     let db = e.db();
     assert_json_list(&e.run(&["list"]));
@@ -36,10 +36,10 @@ fn newer_schema_exits_6() {
         .execute_batch("PRAGMA user_version = 99")
         .unwrap();
     let out = e.run(&["list"]);
-    assert_eq!(out.status.code(), Some(6));
+    assert_eq!(out.status.code(), Some(8));
     assert!(out.stdout.is_empty());
     let v: Value = serde_json::from_slice(&out.stderr).unwrap();
-    assert_eq!(v["error"]["code"], "database");
+    assert_eq!(v["error"]["code"], "storage");
 }
 
 #[test]
@@ -56,6 +56,37 @@ fn bare_off_tty_prints_help_exit_2() {
     let out = e.run(&[]);
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stdout).contains("Usage"));
+}
+
+/// Bare `scree` for a human on a terminal lists tickets. Runs under
+/// `script(1)` for a pty; skipped where it is missing.
+#[test]
+fn bare_human_on_tty_lists_tickets() {
+    let e = Env::new();
+    let probe = std::process::Command::new("script")
+        .args(["-qec", "true", "/dev/null"])
+        .output();
+    if !probe.is_ok_and(|o| o.status.success()) {
+        return; // no script(1) here
+    }
+    let inner = e.cmd(&[]);
+    let mut line = String::new();
+    for (k, v) in inner.get_envs() {
+        match v {
+            Some(v) => line.push_str(&format!("{}={:?} ", k.to_string_lossy(), v)),
+            None => line.push_str(&format!("-u {} ", k.to_string_lossy())),
+        }
+    }
+    let prog = inner.get_program().to_string_lossy().to_string();
+    let dir = inner.get_current_dir().unwrap().to_path_buf();
+    let out = std::process::Command::new("script")
+        .args(["-qec", &format!("env {line}{prog:?}"), "/dev/null"])
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(!text.contains("Usage"), "{text}");
 }
 
 #[test]
@@ -99,13 +130,16 @@ fn empty_scree_role_is_unset() {
 }
 
 #[test]
-fn bare_with_bad_format_prints_help() {
+fn bare_with_bad_format_is_a_usage_error() {
     let e = Env::new();
     let mut cmd = e.cmd(&[]);
     cmd.env("SCREE_FORMAT", "yaml");
     let out = cmd.output().unwrap();
+    // belay settles the format before anything runs, so a bad SCREE_FORMAT is
+    // a usage error in the shared error shape (design table: "Parse errors
+    // follow the JSON or text error contract"), not help on stdout.
     assert_eq!(out.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&out.stdout).contains("Usage"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("SCREE_FORMAT must be json or text"));
 }
 
 #[test]
