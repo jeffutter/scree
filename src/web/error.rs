@@ -9,18 +9,25 @@ use axum::response::{IntoResponse, Response};
 
 use super::view::components;
 use crate::error::Error;
+use belay_core::Categorize;
 
 /// HTTP status for a library error: 400 usage, 404 not found, 409 conflict,
 /// 422 refused by a rule, 500 for database, I/O, schema and anything else.
 pub fn status(e: &Error) -> StatusCode {
     match e {
-        Error::Usage(_) => StatusCode::BAD_REQUEST,
+        // Only the CLI reads text arguments; a usage error if one ever got here.
+        Error::Usage(_) | Error::Text { .. } => StatusCode::BAD_REQUEST,
         Error::NotFound(_) => StatusCode::NOT_FOUND,
         Error::Conflict(_) => StatusCode::CONFLICT,
-        Error::Refused(_) => StatusCode::UNPROCESSABLE_ENTITY,
-        Error::Db(_) | Error::Io(_) | Error::SchemaTooNew { .. } | Error::Other(_) => {
-            StatusCode::INTERNAL_SERVER_ERROR
-        }
+        Error::Refused(_) | Error::Invalid(_) => StatusCode::UNPROCESSABLE_ENTITY,
+        Error::Db(_)
+        | Error::Io(_)
+        | Error::Database(_)
+        | Error::Git(_)
+        | Error::Discovery(_)
+        | Error::Skill(_)
+        | Error::Storage(_)
+        | Error::Other(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
 
@@ -40,8 +47,8 @@ const GENERIC: &str = "Something went wrong. The terminal running scree web has 
 /// log line; the client never sees it.
 pub fn unreadable(e: &Error, slot: &mut Option<Logged>) -> String {
     *slot = Some(Logged {
-        kind: e.code_str(),
-        detail: Some(e.to_string()),
+        kind: e.category().code(),
+        detail: Some(belay_core::ErrorBody::new(e).message),
     });
     GENERIC.to_string()
 }
@@ -78,13 +85,13 @@ impl WebError {
     pub fn new(err: Error, control: &str) -> Self {
         let status = status(&err);
         let (message, detail) = if status == StatusCode::INTERNAL_SERVER_ERROR {
-            (GENERIC.to_string(), Some(err.to_string()))
+            (GENERIC.to_string(), Some(err.detail()))
         } else {
             (err.to_string(), None)
         };
         WebError {
             status,
-            kind: err.code_str(),
+            kind: err.category().code(),
             message,
             detail,
             control: control.to_string(),
@@ -134,10 +141,10 @@ mod tests {
         assert_eq!(s(Error::Db(rusqlite::Error::InvalidQuery)), 500);
         assert_eq!(s(Error::Io(std::io::Error::other("x"))), 500);
         assert_eq!(
-            s(Error::SchemaTooNew {
+            s(Error::Database(belay_sqlite::Error::SchemaTooNew {
                 found: 2,
                 supported: 1
-            }),
+            })),
             500
         );
         assert_eq!(s(Error::Other("x".into())), 500);

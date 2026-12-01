@@ -8,41 +8,43 @@ use rusqlite::Connection;
 
 use super::state::{Effect, Event, Lifecycle, LoadSpec, ScopeMode, TextField};
 use crate::actions;
-use crate::cli::{ListArgs, ScopeArgs, Status};
+use crate::cli::Status;
 use crate::decision;
 use crate::identity::Identity;
+use crate::scope::ScopeSel;
 use crate::ticket;
+use crate::ticket::ListRequest;
 
-/// The ScopeArgs a mode reads with: Worktree is the CLI default (the cwd's
+/// The ScopeSel a mode reads with: Worktree is the CLI default (the cwd's
 /// Worktree), Project widens to every Worktree of the cwd's Project. With a
 /// `--project` override (`project_root`), both name that whole Project instead
 /// (as `scree list --project` does); AllProjects ignores it.
-pub fn scope_args(mode: ScopeMode, project_root: Option<&Path>) -> ScopeArgs {
+pub fn scope_args(mode: ScopeMode, project_root: Option<&Path>) -> ScopeSel {
     match mode {
-        ScopeMode::Worktree => ScopeArgs {
+        ScopeMode::Worktree => ScopeSel {
             project_root: project_root.map(Path::to_path_buf),
-            ..ScopeArgs::default()
+            ..ScopeSel::default()
         },
-        ScopeMode::Project => ScopeArgs {
+        ScopeMode::Project => ScopeSel {
             all_worktrees: project_root.is_none(),
             project_root: project_root.map(Path::to_path_buf),
-            ..ScopeArgs::default()
+            ..ScopeSel::default()
         },
-        ScopeMode::AllProjects => ScopeArgs {
+        ScopeMode::AllProjects => ScopeSel {
             all_projects: true,
-            ..ScopeArgs::default()
+            ..ScopeSel::default()
         },
     }
 }
 
 /// Every status, no practical limit (the CLI default of 50 would cut a board).
-pub fn list_args(spec: LoadSpec, project_root: Option<&Path>) -> ListArgs {
-    ListArgs {
+pub fn list_args(spec: LoadSpec, project_root: Option<&Path>) -> ListRequest {
+    ListRequest {
         status: Status::ALL.to_vec(),
         limit: Some(100_000),
         scope: scope_args(spec.mode, project_root),
         archived: spec.show_archived,
-        ..ListArgs::default()
+        ..ListRequest::default()
     }
 }
 
@@ -57,12 +59,12 @@ pub fn run_effect(
         Effect::Reload(spec) => Event::Loaded(
             ticket::list(conn, cwd, &list_args(spec, project_root), identity)
                 .map(|r| r.tickets)
-                .map_err(|e| e.to_string()),
+                .map_err(|e| e.detail()),
         ),
         Effect::LoadDecisions(mode) => Event::DecisionsLoaded(
             decision::open_queue(conn, cwd, &scope_args(mode, project_root))
                 .map(|r| r.decisions)
-                .map_err(|e| e.to_string()),
+                .map_err(|e| e.detail()),
         ),
         Effect::AnswerDecision { id, text } => {
             let ctx = decision::Ctx {
@@ -80,16 +82,16 @@ pub fn run_effect(
                     identity,
                 )
                 .map(|_| format!("{id} answered"))
-                .map_err(|e| e.to_string()),
+                .map_err(|e| e.detail()),
             )
         }
         Effect::LoadDescriptions => {
-            Event::DescriptionsLoaded(ticket::descriptions(conn).map_err(|e| e.to_string()))
+            Event::DescriptionsLoaded(ticket::descriptions(conn).map_err(|e| e.detail()))
         }
         Effect::LoadDetail(id) => Event::DetailLoaded(
             ticket::show(conn, &id)
                 .map(Box::new)
-                .map_err(|e| e.to_string()),
+                .map_err(|e| e.detail()),
         ),
         Effect::Transition { id, action } => {
             Event::ActionDone(transition(conn, &id, action, identity))
@@ -97,7 +99,7 @@ pub fn run_effect(
         Effect::EditTitle { id, title } => Event::ActionDone(
             actions::edit_title(conn, &id, &title, identity)
                 .map(|_| format!("{id} title updated"))
-                .map_err(|e| e.to_string()),
+                .map_err(|e| e.detail()),
         ),
         Effect::CheckCriterion {
             id,
@@ -106,12 +108,12 @@ pub fn run_effect(
         } => Event::ActionDone(
             actions::criterion_check(conn, &id, number, evidence.as_deref(), identity)
                 .map(|_| format!("{id}#{number} checked"))
-                .map_err(|e| e.to_string()),
+                .map_err(|e| e.detail()),
         ),
         Effect::UncheckCriterion { id, number } => Event::ActionDone(
             actions::criterion_uncheck(conn, &id, number, identity)
                 .map(|_| format!("{id}#{number} unchecked"))
-                .map_err(|e| e.to_string()),
+                .map_err(|e| e.detail()),
         ),
         Effect::AddCriterion { id, text } => Event::ActionDone(
             actions::criterion_add(conn, &id, &text, identity)
@@ -119,37 +121,37 @@ pub fn run_effect(
                     let n = d.criteria.iter().map(|c| c.number).max().unwrap_or(0);
                     format!("{id}#{n} added")
                 })
-                .map_err(|e| e.to_string()),
+                .map_err(|e| e.detail()),
         ),
         Effect::RemoveCriterion { id, number } => Event::ActionDone(
             actions::criterion_remove(conn, &id, number, identity)
                 .map(|_| format!("{id}#{number} removed"))
-                .map_err(|e| e.to_string()),
+                .map_err(|e| e.detail()),
         ),
         Effect::AddComment { id, body } => Event::ActionDone(
             actions::comment_add(conn, &id, &body, identity)
                 .map(|_| format!("comment added to {id}"))
-                .map_err(|e| e.to_string()),
+                .map_err(|e| e.detail()),
         ),
         Effect::RemoveComment { id, comment_id } => Event::ActionDone(
             actions::comment_remove(conn, &id, comment_id, identity)
                 .map(|_| format!("comment {comment_id} deleted"))
-                .map_err(|e| e.to_string()),
+                .map_err(|e| e.detail()),
         ),
         Effect::Reorder { id, anchor, before } => Event::ActionDone(
             actions::reorder(conn, &id, &anchor, before)
                 .map(|_| format!("{id} moved"))
-                .map_err(|e| e.to_string()),
+                .map_err(|e| e.detail()),
         ),
         Effect::AddDep { id, blocker } => Event::ActionDone(
             actions::dep_add(conn, &id, &blocker, identity)
                 .map(|_| format!("{id} blocked by {blocker}"))
-                .map_err(|e| e.to_string()),
+                .map_err(|e| e.detail()),
         ),
         Effect::RemoveDep { id, blocker } => Event::ActionDone(
             actions::dep_remove(conn, &id, &blocker, identity)
                 .map(|_| format!("{id} no longer blocked by {blocker}"))
-                .map_err(|e| e.to_string()),
+                .map_err(|e| e.detail()),
         ),
         // Only the run loop holds the terminal; it intercepts this before here.
         Effect::EditExternal { .. } => {
@@ -159,6 +161,10 @@ pub fn run_effect(
 }
 
 /// The editor command: $VISUAL, else $EDITOR, else vi.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "TUI kept as is: the editor is chosen from $VISUAL/$EDITOR at the moment it is launched"
+)]
 pub fn editor_command() -> String {
     ["VISUAL", "EDITOR"]
         .iter()
@@ -205,7 +211,7 @@ pub fn apply_external(
         }
         return actions::comment_add(conn, id, edited, identity)
             .map(|_| format!("comment added to {id}"))
-            .map_err(|e| e.to_string());
+            .map_err(|e| e.detail());
     }
     let name = match field {
         TextField::Description => "description",
@@ -226,7 +232,7 @@ pub fn apply_external(
     };
     actions::edit(conn, id, &f, identity)
         .map(|_| format!("{id} {name} updated"))
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.detail())
 }
 
 /// Edit a text field externally: seed a temp file with the current text, let
@@ -239,7 +245,7 @@ pub fn external_edit(
     identity: &Identity,
     run: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<String, String> {
-    let detail = ticket::show(conn, id).map_err(|e| e.to_string())?;
+    let detail = ticket::show(conn, id).map_err(|e| e.detail())?;
     let seed = match field {
         TextField::Description => detail.description,
         TextField::Plan => detail.plan,
@@ -284,7 +290,7 @@ fn transition(
         Lifecycle::Archive { archived: false } => format!("{id} unarchived"),
         _ => format!("{id} -> {}", t.ticket.status),
     })
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.detail())
 }
 
 #[cfg(test)]
@@ -373,6 +379,22 @@ mod tests {
             let titles: Vec<_> = ts.iter().map(|t| t.title.as_str()).collect();
             assert_eq!(titles, ["in-b"], "{mode:?}");
         }
+    }
+
+    #[test]
+    fn a_failing_database_operation_reports_its_cause() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = crate::db::open(&dir.path().join("t.db")).unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = OFF; DROP TABLE tickets;")
+            .unwrap();
+        let who = agent();
+        let Event::DescriptionsLoaded(Err(msg)) =
+            run_effect(&mut conn, dir.path(), None, &who, Effect::LoadDescriptions)
+        else {
+            panic!("expected a failure");
+        };
+        assert!(msg.starts_with("database error: "), "{msg}");
+        assert!(msg.contains("no such table"), "{msg}");
     }
 
     #[test]
