@@ -573,6 +573,12 @@ const MUTANTS = {
     assert(new RegExp(`\\b${s}\\b`).test(colorMatch[1]), `colour table names ${s}`);
   assert(/\bblocked\b/.test(colorMatch[1]), "colour table names blocked");
 }
+// A click on a text box bubbles to the detail root, so its handler must not take the keyboard back.
+{
+  const detail = src.slice(src.indexOf("  renderDetail(t) {"), src.indexOf("  render(cx) {"));
+  assert(detail.includes("this.dismissMenu(cx)"), "a click in the detail dismisses the status menu");
+  assert(!detail.includes("handle.focus()"), "a click in the detail leaves focus where it landed");
+}
 
 console.log("ok");
 

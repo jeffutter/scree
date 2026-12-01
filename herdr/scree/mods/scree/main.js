@@ -1440,7 +1440,7 @@ export default class Scree extends View {
         if (this.commentEdit) this.cancelCommentEdit(cx); else if (this.edit) this.cancelEdit(cx);
         else if (this.underDecision()) this.closeDetail(cx); else this.closeWindow();
       })
-      .on_click((_e, cx) => { handle.focus(); this.dismissMenu(cx); })
+      .on_click((_e, cx) => this.dismissMenu(cx))
       .child(header)
       .when(this.notice, (el) => el.child(this.noticeStrip(t)))
       .child(v_flex().id("scree-body-detail").flex_1().min_h(0).overflow_y_scroll().children(body))

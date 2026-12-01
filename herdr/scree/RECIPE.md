@@ -57,7 +57,7 @@ Indicator: a rounded pill, 1px `working` border on `raised`, scree icon and "1 d
 - `tui` is hidden for a space on another machine.
 - `herdr-app check` does not exercise the layout or a click; open it in the app.
 - A status mark is a button inside a clickable row, so it stops propagation; if a future GPUI changes click delivery, the fallback is a row of chips under the mark rather than a `Popup`.
-- A root `on_click` that focuses a view's handle takes the keyboard back from a clicked Textarea, so the Decision view has none.
+- A root `on_click` that focuses a view's handle takes the keyboard back from a clicked Textarea, so neither the Decision view nor the ticket detail focuses its handle on click.
 - The list, a Decision and a ticket opened from it share one focus handle: focusing a handle before its view is first drawn does not take.
 - Do not write caches under `mods/`: saving there reloads the mod.
 
