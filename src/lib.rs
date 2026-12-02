@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 
 use belay_core::Role;
 use belay_core::{Caller, Env};
-use belay_core::{RawText, Reply};
+use belay_core::{Format, FormatReason, RawText, Reply};
 use cli::{
     Command, CommentCommand, CriteriaCommand, DecisionCommand, DepCommand, ProjectCommand, Root,
     WebCommand,
@@ -178,8 +178,14 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
         Command::Graph(a) => {
             let mut scope = ScopeSel::from(&a.scope);
             scope.with_project_override(project.as_deref(), cwd)?;
-            if a.format == cli::GraphFormat::Mermaid && globals.json {
-                return Err(Error::Usage("--format mermaid and --json conflict".into()));
+            let (format, reason) = cli.format();
+            if a.format == cli::GraphFormat::Mermaid
+                && format == Format::Json
+                && matches!(reason, FormatReason::Flag | FormatReason::Variable)
+            {
+                return Err(Error::Usage(
+                    "--format mermaid conflicts with --json or SCREE_FORMAT=json".into(),
+                ));
             }
             sweep::sweep_auto(&mut conn, env, cwd, Some(&scope), None)?;
             // A graph must not drop tickets silently, so there is no limit.
@@ -232,8 +238,13 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
         Command::Next(a) => Ok(Reply::new(lifecycle::next(&mut conn, &ctx, a.into())?)),
         Command::Show { id } => Ok(Reply::new(lifecycle::show(&conn, &id)?)),
         Command::Export(a) => {
-            if globals.text {
-                return Err(Error::Usage("export writes JSON only; drop --text".into()));
+            let (format, reason) = cli.format();
+            if format == Format::Text
+                && matches!(reason, FormatReason::Flag | FormatReason::Variable)
+            {
+                return Err(Error::Usage(
+                    "export writes JSON only; drop --text or SCREE_FORMAT=text".into(),
+                ));
             }
             // No sweep: an export changes nothing.
             let mut scope = ScopeSel::default();

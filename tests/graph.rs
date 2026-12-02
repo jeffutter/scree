@@ -45,6 +45,21 @@ fn mermaid_conflicts_with_json_and_ignores_agent_json_default() {
     assert_eq!(e.code(&["graph", "--format", "mermaid", "--json"]), 2);
     let out = e.stdout(&["graph", "--format", "mermaid"]);
     assert!(out.starts_with("flowchart TD"), "{out}");
+    // SCREE_FORMAT=json is an explicit variable: refused.
+    let res = e.run_env_at(
+        e.path(),
+        &[("SCREE_FORMAT", "json")],
+        &["graph", "--format", "mermaid"],
+    );
+    assert_eq!(res.status.code(), Some(2));
+    // SCREE_FORMAT=text is not Json, so no conflict: prints mermaid.
+    let res = e.run_env_at(
+        e.path(),
+        &[("SCREE_FORMAT", "text")],
+        &["graph", "--format", "mermaid"],
+    );
+    assert_eq!(res.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&res.stdout).starts_with("flowchart TD"));
 }
 
 #[test]

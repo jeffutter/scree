@@ -197,18 +197,28 @@ fn refusals_write_nothing_to_stdout() {
 }
 
 #[test]
-fn output_is_json_whatever_the_format_defaults_say() {
+fn an_explicit_text_format_is_refused_but_a_piped_export_still_works() {
     let e = env();
     add(&e, e.path(), "t", &[]);
-    for extra in [
-        &[("SCREE_FORMAT", "text")][..],
-        &[("SCREE_ROLE", "human")][..],
-    ] {
-        let out = e.run_env_at(e.path(), extra, &["export", "LOCAL-1"]);
-        assert_eq!(out.status.code(), Some(0), "{out:?}");
-        let file: Value = serde_json::from_slice(&out.stdout).unwrap();
-        assert_eq!(ids(&file), ["LOCAL-1"]);
-    }
+    // SCREE_FORMAT=text is an explicit variable: refused.
+    let out = e.run_env_at(
+        e.path(),
+        &[("SCREE_FORMAT", "text")],
+        &["export", "LOCAL-1"],
+    );
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = Env::stderr(&out);
+    assert!(stderr.contains("JSON"), "{stderr}");
+    // A human role with no format env: default NotTerminal → Json, works fine.
+    let out = e.run_env_at(e.path(), &[("SCREE_ROLE", "human")], &["export", "LOCAL-1"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let file: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(ids(&file), ["LOCAL-1"]);
+    // No env at all: default NotTerminal → Json, also works.
+    let out = e.run_at(e.path(), &["export", "LOCAL-1"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let file: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(ids(&file), ["LOCAL-1"]);
 }
 
 #[test]
