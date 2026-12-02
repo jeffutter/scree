@@ -5,7 +5,7 @@ mod common;
 
 use clap::CommandFactory;
 use common::Env;
-use scree::cli::{Cli, Command};
+use scree::cli::{Command, Root};
 
 use belay_core::{CommandSpec, RolesAllowed, Specs};
 
@@ -38,7 +38,7 @@ fn names(specs: &[CommandSpec]) -> Vec<String> {
 #[test]
 fn specs_name_every_command_of_the_clap_tree() {
     let mut tree = Vec::new();
-    runnable(&Cli::command(), "", &mut tree);
+    runnable(&Root::command(), "", &mut tree);
     tree.sort();
     assert_eq!(
         names(&Command::specs()),

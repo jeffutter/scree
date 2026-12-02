@@ -29,16 +29,14 @@ pub mod tui;
 pub mod watch;
 pub mod web;
 
-use clap::CommandFactory;
-
 use std::path::{Path, PathBuf};
 
 use cli::{
-    Cli, Command, CommentCommand, CriteriaCommand, DecisionCommand, DepCommand, ProjectCommand,
+    Command, CommentCommand, CriteriaCommand, DecisionCommand, DepCommand, ProjectCommand, Root,
     WebCommand,
 };
 use error::{Error, Result, TextField};
-use identity::{Env, Role};
+use identity::{Env, Identity, Role};
 use output::{GraphOut, ImportOut, RelinkOut, Reply, StreamsOut, SweepOut};
 use scope::ScopeSel;
 use ticket::ListRequest;
@@ -102,22 +100,35 @@ fn start_web(
     web::run(path, identity, config)
 }
 
-/// `cwd` is the caller's directory, injected so tests need not chdir.
-pub fn run(cli: Cli, env: &Env, cwd: &Path) -> Result<Reply> {
-    if let Some(Command::Tui) = cli.command {
-        let identity =
-            identity::resolve(cli.role.or(Some(Role::Human)), cli.author, cli.session, env);
-        start_tui(cli.db, cli.project.as_deref(), &identity, env, cwd)?;
+/// `cwd` is the caller's directory, injected so tests need not chdir. `cli`
+/// holds what belay resolved: the caller, the global flags, the environment.
+pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Reply> {
+    let globals = cli.globals();
+    let db = globals.db.clone();
+    let project = root.project;
+    let command = root.command;
+    if let Some(Command::Tui) = command {
+        // A human surface: human unless the caller stated a Role.
+        let caller = match cli.caller().filter(|c| {
+            matches!(
+                c.role_reason,
+                belay_core::RoleReason::Flag | belay_core::RoleReason::Variable
+            )
+        }) {
+            Some(c) => c.clone(),
+            None => forced_caller(cli, belay_core::Role::Human)?,
+        };
+        start_tui(db, project.as_deref(), &Identity::from(&caller), env, cwd)?;
         return Ok(Reply::quiet());
     }
     if let Some(Command::Web {
         command: Some(WebCommand::Status),
         ..
-    }) = &cli.command
+    }) = &command
     {
         // Anyone may ask, whatever the Role. The database is neither opened
         // nor created: only its path names the server.
-        let path = db::resolve_path_from_env(cli.db)?;
+        let path = db::resolve_path_from_env(db)?;
         let status = web::control::query(&path)?.ok_or_else(|| {
             Error::NotFound(format!(
                 "no scree web server is running for {}",
@@ -131,15 +142,17 @@ pub fn run(cli: Cli, env: &Env, cwd: &Path) -> Result<Reply> {
         port,
         bind,
         i_know_this_is_open,
-    }) = &cli.command
+    }) = &command
     {
-        let identity = identity::resolve(Some(Role::Human), cli.author, cli.session, env);
-        start_web(cli.db, &identity, bind, *port, *i_know_this_is_open)?;
+        // Always human: --role and SCREE_ROLE are ignored, so a browser page
+        // can never act as an agent.
+        let identity = Identity::from(&forced_caller(cli, belay_core::Role::Human)?);
+        start_web(db, &identity, bind, *port, *i_know_this_is_open)?;
         return Ok(Reply::quiet());
     }
-    let identity = identity::resolve(cli.role, cli.author, cli.session, env);
+    let identity = Identity::from(&caller_of(cli)?);
     // The skill is raw text and needs no database: handle it before db::open.
-    if let Some(Command::Skill { check }) = &cli.command {
+    if let Some(Command::Skill { check }) = &command {
         let skill = skill::skill();
         return Ok(match check {
             None => Reply::new(skill.generate()?),
@@ -147,8 +160,8 @@ pub fn run(cli: Cli, env: &Env, cwd: &Path) -> Result<Reply> {
         });
     }
 
-    // clap already folded SCREE_DB into `cli.db`; the XDG fallback lives in db.
-    let path = db::resolve_path_from_env(cli.db)?;
+    // belay already folded SCREE_DB into the global db; the XDG fallback lives in db.
+    let path = db::resolve_path_from_env(db)?;
     let mut conn = db::open(&path)?;
     // Standard input can be read once per command, whichever field asks.
     let mut stdin = belay_cli::Input::stdin();
@@ -156,17 +169,14 @@ pub fn run(cli: Cli, env: &Env, cwd: &Path) -> Result<Reply> {
         identity: &identity,
         env,
         cwd,
-        project: cli.project.as_deref(),
+        project: project.as_deref(),
     };
-    match cli
-        .command
-        .unwrap_or(Command::List(cli::ListArgs::default()))
-    {
+    match command.unwrap_or(Command::List(cli::ListArgs::default())) {
         Command::List(args) => Ok(Reply::new(lifecycle::list(&mut conn, &ctx, args.into())?)),
         Command::Graph(a) => {
             let mut scope = ScopeSel::from(&a.scope);
-            scope.with_project_override(cli.project.as_deref(), cwd)?;
-            if a.format == cli::GraphFormat::Mermaid && cli.json {
+            scope.with_project_override(project.as_deref(), cwd)?;
+            if a.format == cli::GraphFormat::Mermaid && globals.json {
                 return Err(Error::Usage("--format mermaid and --json conflict".into()));
             }
             sweep::sweep_auto(&mut conn, env, cwd, Some(&scope), None)?;
@@ -191,7 +201,7 @@ pub fn run(cli: Cli, env: &Env, cwd: &Path) -> Result<Reply> {
         }
         Command::Streams(a) => {
             let mut scope = ScopeSel::from(&a.scope);
-            scope.with_project_override(cli.project.as_deref(), cwd)?;
+            scope.with_project_override(project.as_deref(), cwd)?;
             if a.agents == Some(0) {
                 return Err(Error::Usage("--agents must be at least 1".into()));
             }
@@ -220,13 +230,13 @@ pub fn run(cli: Cli, env: &Env, cwd: &Path) -> Result<Reply> {
         Command::Next(a) => Ok(Reply::new(lifecycle::next(&mut conn, &ctx, a.into())?)),
         Command::Show { id } => ticket_out(lifecycle::show(&conn, &id)?),
         Command::Export(a) => {
-            if cli.text {
+            if globals.text {
                 return Err(Error::Usage("export writes JSON only; drop --text".into()));
             }
             // No sweep: an export changes nothing.
             let mut scope = ScopeSel::default();
             let selection = if a.all {
-                scope.with_project_override(cli.project.as_deref(), cwd)?;
+                scope.with_project_override(project.as_deref(), cwd)?;
                 export::Selection::All(&scope)
             } else {
                 export::Selection::Ids(&a.ids)
@@ -240,7 +250,7 @@ pub fn run(cli: Cli, env: &Env, cwd: &Path) -> Result<Reply> {
             let text = std::fs::read_to_string(&path)
                 .map_err(|e| Error::Usage(format!("cannot import {}: {e}", path.display())))?;
             let file = import::parse(&text, &path.display().to_string())?;
-            let report = import::import(&mut conn, cwd, cli.project.as_deref(), &identity, &file)?;
+            let report = import::import(&mut conn, cwd, project.as_deref(), &identity, &file)?;
             Ok(Reply::new(ImportOut::new(report)))
         }
         Command::Add(a) => {
@@ -323,7 +333,7 @@ pub fn run(cli: Cli, env: &Env, cwd: &Path) -> Result<Reply> {
         Command::Tui | Command::Web { .. } => unreachable!("handled before identity resolves"),
         Command::Skill { .. } => unreachable!("handled before the database opens"),
         Command::Sweep { dry_run } => {
-            let r = sweep::sweep_command(&mut conn, cwd, cli.project.as_deref(), dry_run)?;
+            let r = sweep::sweep_command(&mut conn, cwd, project.as_deref(), dry_run)?;
             Ok(Reply::new(SweepOut(r)))
         }
         Command::Archive { id } => ticket_out(lifecycle::archive(&mut conn, &id, true)?),
@@ -380,7 +390,7 @@ pub fn run(cli: Cli, env: &Env, cwd: &Path) -> Result<Reply> {
         Command::Decisions(a) => {
             let ctx = decision::Ctx {
                 cwd,
-                project: cli.project.as_deref(),
+                project: project.as_deref(),
             };
             let req = if a.decided {
                 decision::QueueRequest::Decided {
@@ -402,7 +412,7 @@ pub fn run(cli: Cli, env: &Env, cwd: &Path) -> Result<Reply> {
         Command::Decision(c) => {
             let ctx = decision::Ctx {
                 cwd,
-                project: cli.project.as_deref(),
+                project: project.as_deref(),
             };
             let d = match c {
                 DecisionCommand::Add {
@@ -452,8 +462,15 @@ pub fn run(cli: Cli, env: &Env, cwd: &Path) -> Result<Reply> {
     }
 }
 
-pub fn help_text() -> String {
-    Cli::command().render_help().to_string()
+fn caller_of(cli: &belay_cli::Cli) -> Result<belay_core::Caller> {
+    cli.caller()
+        .cloned()
+        .ok_or_else(|| Error::Invalid("belay resolved no caller".into()))
+}
+
+fn forced_caller(cli: &belay_cli::Cli, role: belay_core::Role) -> Result<belay_core::Caller> {
+    cli.caller_with_role(role)
+        .ok_or_else(|| Error::Invalid("belay resolved no caller".into()))
 }
 
 #[cfg(test)]

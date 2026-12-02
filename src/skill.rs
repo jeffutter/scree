@@ -9,7 +9,7 @@ use belay_skill::Skill;
 use clap::CommandFactory;
 
 use crate::TOOL;
-use crate::cli::{Cli, Command};
+use crate::cli::{Command, Root};
 
 const TEMPLATE: &str = include_str!("../skill/template.md");
 
@@ -51,7 +51,7 @@ pub fn skill() -> Skill<'static> {
         description: DESCRIPTION,
         template: TEMPLATE,
         slots: &SLOTS,
-        command: Cli::command(),
+        command: Root::command(),
         specs: <Command as Specs>::specs(),
         advice: &ADVICE,
     }

@@ -6,8 +6,6 @@ use belay_cli::{
 };
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
-use crate::identity::Role;
-
 // The long text fields. A title is a line, so it is capped far
 // below the 1 MiB of a body; a criterion or reason is a sentence or a few.
 text_name!(
@@ -93,39 +91,29 @@ text_name!(
     MIB
 );
 
+// The same prefix and human name as in `TOOL`.
+belay_cli::global_args!("SCREE", human = "human");
+
 #[derive(Debug, Parser)]
 #[command(name = "scree", version, about = "Local ticket tracker")]
-pub struct Cli {
-    /// Database file
-    #[arg(long, global = true, env = "SCREE_DB")]
-    pub db: Option<PathBuf>,
+pub struct Root {
+    #[command(flatten)]
+    pub global: GlobalArgs,
 
-    /// The caller's role; inferred when unset
-    #[arg(long, global = true, env = "SCREE_ROLE", value_enum)]
-    pub role: Option<Role>,
-
-    /// Author recorded by start, check and comment; defaults to the role name
-    #[arg(long, global = true, env = "SCREE_AUTHOR")]
-    pub author: Option<String>,
-
-    /// Session label; falls back to CLAUDE_CODE_SESSION_ID
-    #[arg(long, global = true, env = "SCREE_SESSION")]
-    pub session: Option<String>,
-
+    // belay's shared flags have no project, so it stays scree's own global
+    // (see docs/belay-findings.md).
     /// Project for writes made outside a repo
     #[arg(long, global = true, env = "SCREE_PROJECT")]
     pub project: Option<PathBuf>,
 
-    /// Print JSON (`SCREE_FORMAT=json`)
-    #[arg(long, global = true, conflicts_with = "text")]
-    pub json: bool,
-
-    /// Print text (`SCREE_FORMAT=text`)
-    #[arg(long, global = true, conflicts_with = "json")]
-    pub text: bool,
-
     #[command(subcommand)]
     pub command: Option<Command>,
+}
+
+impl belay_cli::Parsed for Root {
+    fn globals(&self) -> belay_cli::Globals {
+        self.global.values()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]

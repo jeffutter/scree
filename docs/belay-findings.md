@@ -28,6 +28,7 @@ later tickets: `/tmp/claude-1000/-home-jeffutter-src-scree/4a86d505-a1d1-4156-ba
   `SCREE_AUTHOR` and `SCREE_SESSION` from the environment for the old code.
   The shim goes away as commands move onto `cli.caller()`.
 - Suggested fix: none; this is documented behavior.
+- Resolved (SCR-76): `scree::run` takes the caller from `cli.caller()`; `OldCli`, `explicit_role` and the `SCREE_*` re-reads are gone. Accepted differences: an invalid `SCREE_ROLE` is now a usage error (exit 2) instead of being ignored, and belay also treats `CLAUDE_CODE_ENTRYPOINT` and `PI_CODING_AGENT` as agent markers (the test harness scrubs both).
 
 ## `cargo tree -d | grep belay` is not empty
 
@@ -55,6 +56,7 @@ later tickets: `/tmp/claude-1000/-home-jeffutter-src-scree/4a86d505-a1d1-4156-ba
 - Expected: a setter or constructor option on the caller.
 - Happened: none found; `cli.caller()` reflects flags and env only. The override stays in the adapter: `identity::resolve(Some(Role::Human), ...)` in `src/lib.rs` before `start_web` / `start_tui`.
 - Suggested fix: optional `Cli::caller_with_role(Role)`; not required.
+- Resolved (SCR-76): belay commit 700505b added `Cli::caller_with_role`; scree's web and tui use it (tui only when the caller did not state a Role).
 - Sweep warnings still go to stderr from `sweep::sweep_auto` (reason written at the call): they are advisory and not part of any command's result.
 
 ## Errors (SCR-59)

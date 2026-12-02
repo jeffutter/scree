@@ -229,3 +229,39 @@ fn done_since_applies_before_limit() {
     let bad = e.run(&["list", "--done-since", "soon"]);
     assert_eq!(bad.status.code(), Some(2));
 }
+
+/// The identity belay resolves is what comments record: flag, then variable,
+/// then the role's label.
+#[test]
+fn author_session_and_role_reach_recorded_comments() {
+    let e = Env::new();
+    let id = e.ok(&["add", "t"])["id"].as_str().unwrap().to_string();
+    let comment = |extra: &[(&str, &str)], args: &[&str]| -> Value {
+        let mut all = vec!["comment", "add", id.as_str(), "x"];
+        all.extend(args);
+        let out = e.run_env_at(e.path(), extra, &all);
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        v["comments"].as_array().unwrap().last().unwrap().clone()
+    };
+    let c = comment(&[("SCREE_AUTHOR", "ann"), ("SCREE_SESSION", "s9")], &[]);
+    assert_eq!(c["author"], "ann");
+    assert_eq!(c["session"], "s9");
+    let c = comment(&[("SCREE_AUTHOR", "ann")], &["--author", "bob"]);
+    assert_eq!(c["author"], "bob");
+    // Off a terminal the Role is agent, so the author defaults to its label;
+    // the flag and the variable move it to human.
+    assert_eq!(comment(&[], &[])["author"], "agent");
+    assert_eq!(comment(&[], &["--role", "human"])["author"], "human");
+    assert_eq!(comment(&[("SCREE_ROLE", "human")], &[])["author"], "human");
+    assert_eq!(
+        comment(&[("SCREE_ROLE", "human")], &["--role", "agent"])["author"],
+        "agent"
+    );
+}
+
+#[test]
+fn an_unknown_scree_role_is_a_usage_error() {
+    let e = Env::new();
+    let out = e.run_env_at(e.path(), &[("SCREE_ROLE", "bogus")], &["list"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+}

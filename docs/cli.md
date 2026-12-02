@@ -17,7 +17,7 @@ Command grammar for v1. Vocabulary is in `../GLOSSARY.md`, storage in `data-mode
 
 ### Identity and format resolution
 
-- Role: `--role` / `SCREE_ROLE`, then an agent marker (`CLAUDECODE` or `AI_AGENT` set and non-empty), then human when stdin and stdout are both terminals, else agent. Unknown means agent.
+- Role: `--role` / `SCREE_ROLE`, then an agent marker (`CLAUDECODE`, `AI_AGENT`, `CLAUDE_CODE_ENTRYPOINT` or `PI_CODING_AGENT` set and non-empty), then human when stdin and stdout are both terminals, else agent. An invalid `SCREE_ROLE` is a usage error (exit 2).
 - Author: `--author` / `SCREE_AUTHOR`, else the role name. Session: `--session` / `SCREE_SESSION`, else `CLAUDE_CODE_SESSION_ID`, else none. Empty values count as unset.
 - Format: `--json` or `--text`, then `SCREE_FORMAT` (`json` or `text`; anything else is a usage error), then text only for a human on a terminal, else JSON.
 

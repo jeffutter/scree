@@ -27,6 +27,8 @@ use serde_json::Value;
 pub const SCRUB_NAMES: &[&str] = &[
     "CLAUDECODE",
     "AI_AGENT",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "PI_CODING_AGENT",
     "NO_COLOR",
     "CLAUDE_CODE_SESSION_ID",
     "XDG_DATA_HOME",
@@ -350,6 +352,8 @@ pub fn assert_spawn_is_scrubbed() {
     const NAMES: &[&str] = &[
         "CLAUDECODE",
         "AI_AGENT",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "PI_CODING_AGENT",
         "NO_COLOR",
         "CLAUDE_CODE_SESSION_ID",
         "XDG_DATA_HOME",
