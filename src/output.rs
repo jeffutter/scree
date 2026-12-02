@@ -8,7 +8,7 @@ use crate::model::{
     DecidedResult, DecisionDetail, DecisionsResult, ListResult, NextResult, TicketDetail,
 };
 use crate::streams::{self, Streams};
-use crate::{export, import, sweep, web};
+use crate::{export, import, sweep};
 use belay_core::Env;
 
 /// `Render` for a result that serializes to its JSON and has a text view.
@@ -22,9 +22,6 @@ macro_rules! render {
                 let $v = self;
                 $text
             }
-            fn raw(&self) -> Option<&[u8]> {
-                None
-            }
         }
     };
 }
@@ -34,7 +31,6 @@ render!(ListResult, |l, s| render_text_list(l, s.color));
 render!(DecisionDetail, |d, _s| render_text_decision(d));
 render!(DecisionsResult, |q, _s| render_text_decisions(q));
 render!(DecidedResult, |q, _s| render_text_decided(q));
-render!(web::control::Reply, |v, _s| v.0.app.url.clone());
 
 // `export` has one format, JSON, whatever the terminal.
 render!(export::ExportFile, |f, _s| serde_json::to_string(f)
@@ -133,9 +129,6 @@ impl Render for GraphOut {
     fn text(&self, style: &Style) -> String {
         graph::render_text(&self.graph, self.unicode, style.color)
     }
-    fn raw(&self) -> Option<&[u8]> {
-        None
-    }
 }
 
 impl Render for StreamsOut {
@@ -144,9 +137,6 @@ impl Render for StreamsOut {
     }
     fn text(&self, style: &Style) -> String {
         streams::render_text(&self.streams, self.unicode, style.color)
-    }
-    fn raw(&self) -> Option<&[u8]> {
-        None
     }
 }
 
@@ -157,9 +147,6 @@ impl Render for ImportOut {
     fn text(&self, _: &Style) -> String {
         self.report.render_text()
     }
-    fn raw(&self) -> Option<&[u8]> {
-        None
-    }
 }
 
 impl Render for SweepOut {
@@ -168,9 +155,6 @@ impl Render for SweepOut {
     }
     fn text(&self, _: &Style) -> String {
         self.0.render_text()
-    }
-    fn raw(&self) -> Option<&[u8]> {
-        None
     }
 }
 
@@ -185,9 +169,6 @@ impl Render for RelinkOut {
             p["key"].as_str().unwrap_or(""),
             p["root_path"].as_str().unwrap_or("")
         )
-    }
-    fn raw(&self) -> Option<&[u8]> {
-        None
     }
 }
 

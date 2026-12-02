@@ -24,7 +24,7 @@ pub fn project_override(project: Option<&Path>, cwd: &Path) -> Result<Option<Pat
     let Some(p) = project else { return Ok(None) };
     let here = belay_git::detect(cwd)?;
     let there = belay_git::detect(&cwd.join(p))?;
-    Ok((root_of(&here).is_none() || root_of(&here) != root_of(&there)).then(|| p.to_path_buf()))
+    Ok((here.root().is_none() || here.root() != there.root()).then(|| p.to_path_buf()))
 }
 
 impl ScopeSel {
@@ -34,14 +34,6 @@ impl ScopeSel {
             self.project_root = project_override(project, cwd)?;
         }
         Ok(())
-    }
-}
-
-/// The root checkout a scope belongs to, if any.
-pub fn root_of(s: &Scope) -> Option<&Path> {
-    match s {
-        Scope::Checkout { root } | Scope::Worktree { root, .. } => Some(root),
-        Scope::None => None,
     }
 }
 

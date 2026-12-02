@@ -13,7 +13,7 @@ use crate::model::{
     Decision, ListResult, NextResult, ProjectRef, Subtask, Ticket, TicketDetail,
 };
 use crate::project::{self, Project};
-use crate::scope::{self, ScopeSel, path_str};
+use crate::scope::{ScopeSel, path_str};
 use belay_core::Caller;
 use belay_git::Scope;
 use uuid::Uuid;
@@ -212,7 +212,7 @@ pub fn add(conn: &mut Connection, scope: &Scope, t: &NewTicket) -> Result<Ticket
                     "cannot add a subtask to {pid}, which is {status}"
                 )));
             }
-            if let Some(root) = scope::root_of(scope) {
+            if let Some(root) = scope.root() {
                 let named = project::find_by_root(tx, &path_str(root)?)?;
                 if named.is_none_or(|p| p.id != project_id) {
                     return Err(Error::Refused(format!(

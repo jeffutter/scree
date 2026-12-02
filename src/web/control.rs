@@ -23,12 +23,11 @@ pub struct Status {
     pub url: String,
 }
 
-/// The reply of `scree web status`: [`Status`] with the server's version and pid.
-#[derive(Clone, Debug, Serialize)]
-#[serde(transparent)]
-#[derive(belay_core::Report)]
-#[report(done)]
-pub struct Reply(pub ServerStatus<Status>);
+impl belay_discovery::StatusText for Status {
+    fn text(&self) -> String {
+        self.url.clone()
+    }
+}
 
 impl Status {
     /// The status of a server bound to `addr` (the real address, after a
@@ -80,8 +79,8 @@ pub(crate) fn serve(claim: Claim, status: Status) -> Result<Bound> {
 /// Ask the server for the database at `db` where it is. `None` means no server
 /// is running; a server that cannot be asked or answers badly is an error.
 /// Touches neither the database nor the lock.
-pub fn query(db: &Path) -> Result<Option<Reply>> {
-    Ok(belay_discovery::query(db)?.map(Reply))
+pub fn query(db: &Path) -> Result<Option<ServerStatus<Status>>> {
+    Ok(belay_discovery::query(db)?)
 }
 
 #[cfg(test)]
@@ -147,7 +146,6 @@ mod tests {
         .unwrap()
         .unwrap()
         .unwrap();
-        let reply = reply.0;
         assert_eq!(reply.app, status());
         assert_eq!(reply.pid, Some(std::process::id()));
         assert_eq!(reply.version.as_deref(), Some(env!("CARGO_PKG_VERSION")));

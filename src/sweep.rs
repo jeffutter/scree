@@ -235,7 +235,7 @@ pub fn sweep_command(
                 crate::error::Error::NotFound(format!("no Project at {}", p.display()))
             })?)
         }
-        None => match scope::root_of(&belay_git::detect(cwd)?) {
+        None => match belay_git::detect(cwd)?.root() {
             Some(root) => Some(project::find_by_root(conn, &path_str(root)?)?.unwrap_or(
                 project::Project {
                     id: -1,
@@ -287,7 +287,7 @@ pub fn sweep_auto(
             Err(_) => return Ok(()),
         },
     };
-    let Some(root) = scope::root_of(&scope) else {
+    let Some(root) = scope.root() else {
         return Ok(());
     };
     let outcome = (|| -> Result<Report> {
