@@ -26,6 +26,56 @@ use crate::ticket::{self, NOW};
 use belay_core::Caller;
 use belay_git::Scope;
 
+/// Maximum size of an import file (or stdin payload). The whole file is parsed
+/// into one DOM, so this bounds memory use. 200 tickets with 1 KiB description
+/// and 2 KiB plan export to ~670 KB, so 16 MiB covers thousands of tickets.
+pub const LIMIT: u64 = 16 * belay_cli::MIB;
+
+/// The text of an import source plus a name for error messages.
+pub struct Content {
+    pub text: String,
+    pub name: String,
+}
+
+/// Read the content that [`ByteSource`](belay_cli::ByteSource) resolved to:
+/// stdin bytes or a file path. Returns the text and a human-readable name used
+/// only in messages.
+pub fn load(source: belay_cli::Source, cwd: &Path) -> Result<Content> {
+    match source {
+        belay_cli::Source::Stdin(bytes) => {
+            let text = String::from_utf8(bytes).map_err(|_| {
+                Error::Invalid("cannot import standard input: it is not valid UTF-8".into())
+            })?;
+            Ok(Content {
+                text,
+                name: "standard input".into(),
+            })
+        }
+        belay_cli::Source::Path(p) => {
+            if p.as_os_str().is_empty() {
+                return Err(Error::Usage("cannot import: the path is empty".into()));
+            }
+            let path = cwd.join(&p);
+            let name = path.display().to_string();
+            // Check size before reading to avoid loading a huge file into memory.
+            let meta = std::fs::metadata(&path)
+                .map_err(|e| Error::Usage(format!("cannot import {name}: {e}")))?;
+            if meta.len() > LIMIT {
+                return Err(Error::Invalid(format!(
+                    "cannot import {name}: it is over the {} MiB limit",
+                    LIMIT / belay_cli::MIB
+                )));
+            }
+            let bytes = std::fs::read(&path)
+                .map_err(|e| Error::Usage(format!("cannot import {name}: {e}")))?;
+            let text = String::from_utf8(bytes).map_err(|_| {
+                Error::Invalid(format!("cannot import {name}: it is not valid UTF-8"))
+            })?;
+            Ok(Content { text, name })
+        }
+    }
+}
+
 /// What an import did. Ids are display ids; `source_id` is the one in the file.
 #[derive(Debug, Default, Serialize)]
 pub struct Report {

@@ -257,12 +257,11 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
             let file = export::export(&mut conn, cwd, selection)?;
             Ok(Reply::new(file))
         }
-        Command::Import { file } => {
+        Command::Import(a) => {
             // No sweep: a refused file or a failed import changes nothing.
-            let path = cwd.join(&file);
-            let text = std::fs::read_to_string(&path)
-                .map_err(|e| Error::Usage(format!("cannot import {}: {e}", path.display())))?;
-            let file = import::parse(&text, &path.display().to_string())?;
+            let source = a.source.resolve(&mut stdin, import::LIMIT)?;
+            let content = import::load(source, cwd)?;
+            let file = import::parse(&content.text, &content.name)?;
             let report = import::import(&mut conn, cwd, project.as_deref(), &identity, &file)?;
             Ok(Reply::new(ImportOut::new(report)))
         }

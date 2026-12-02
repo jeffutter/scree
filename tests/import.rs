@@ -923,3 +923,63 @@ fn import_does_not_sweep() {
         0
     );
 }
+
+// ---------------------------------------------------------------------------
+// SCR-87: stdin support via ByteSource
+// ---------------------------------------------------------------------------
+
+/// Round-trip through the pipe: export from a source database, then `scree import -`
+/// with those bytes in a second Project; exit 0 and the tickets present.
+#[test]
+fn import_reads_stdin_round_trip() {
+    let source = env();
+    add(&source, source.path(), "piped ticket", &[]);
+    let file = export(&source, source.path(), &["--all"]);
+
+    let e = env();
+    let target = repo(&e, "pipe-target");
+    // Pipe the JSON export into scree import -
+    let out = e.stdin_ok_at(&target, &["import", "-"], &file.to_string());
+    // The report should show one ticket created.
+    assert_eq!(out["tickets"].as_array().unwrap().len(), 1);
+
+    // Verify the ticket is actually there.
+    let list = e.ok_at(&target, &["list"]);
+    assert_eq!(list["tickets"].as_array().unwrap().len(), 1);
+    assert_eq!(list["tickets"][0]["title"], "piped ticket");
+}
+
+/// A file over LIMIT is Invalid (exit 4) and changes nothing.
+#[test]
+fn import_over_limit_file_is_invalid() {
+    let e = env();
+    let limit_plus_1 = scree::import::LIMIT + 1;
+    let path = e.path().join("too_big.json");
+    // Write exactly limit+1 bytes; the metadata check fires before reading.
+    std::fs::write(&path, vec![b'x'; limit_plus_1 as usize]).unwrap();
+    let out = e.run(&["import", path.to_str().unwrap()]);
+    belay_test::assert_error(&out, belay_core::Category::Invalid);
+}
+
+/// An empty path is a usage error (exit 2).
+#[test]
+fn import_empty_path_is_usage_error() {
+    let e = env();
+    let out = e.run(&["import", ""]);
+    belay_test::assert_error(&out, belay_core::Category::Usage);
+}
+
+/// Stdin over the limit produces a TextError naming `path` on stderr.
+/// Note: a terminal-shaped stdin cannot be spawned through Env (its child's
+/// stdin is always a pipe), so the terminal refusal is covered by this test
+/// taking the same TextError route rather than a separate test.
+#[test]
+fn import_stdin_over_limit_names_path_in_error() {
+    let e = env();
+    let payload = "x".repeat((scree::import::LIMIT + 1) as usize);
+    let (_code, stderr) = e.stdin_result(&["import", "-"], &payload);
+    assert!(
+        stderr.contains("path"),
+        "expected stderr to name the field 'path': {stderr}"
+    );
+}

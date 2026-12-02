@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use belay_cli::{
-    MIB, OptionalPositionalText, PositionalText, RepeatedText, TextArg, TitleFlag, TitlePositional,
-    text_name,
+    ByteSource, MIB, OptionalPositionalText, PositionalText, RepeatedText, TextArg, TitleFlag,
+    TitlePositional, text_name,
 };
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
@@ -287,6 +287,13 @@ pub struct ExportArgs {
     /// Every ticket of the Project: every Worktree and status, archived included
     #[arg(long)]
     pub all: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct ImportArgs {
+    /// The export file, or `-` for standard input
+    #[command(flatten)]
+    pub source: ByteSource,
 }
 
 #[derive(Debug, Args)]
@@ -603,10 +610,7 @@ pub enum Command {
     Export(ExportArgs),
     /// Load a `scree export` file into the current Project as new tickets, skipping records already in the database; exits 1 when it skipped any
     #[belay(writes, needs_dir)]
-    Import {
-        /// The export file
-        file: PathBuf,
-    },
+    Import(ImportArgs),
     /// List tickets
     #[belay(writes, needs_dir)]
     List(ListArgs),

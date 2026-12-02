@@ -101,6 +101,7 @@ scree graph                          # the dependency graph
 scree streams                        # which tickets can be worked in parallel
 scree export --all > tickets.json    # every ticket of the project, as one file
 scree import tickets.json            # load that file here as new tickets
+scree export --all | scree import -  # or pipe directly
 ```
 
 Run `scree --help` for the full list, or read the [CLI reference](docs/cli.md).
