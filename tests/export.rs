@@ -222,6 +222,29 @@ fn an_explicit_text_format_is_refused_but_a_piped_export_still_works() {
 }
 
 #[test]
+fn export_writes_compact_json_ending_in_one_newline() {
+    let e = env();
+    add(&e, e.path(), "t", &[]);
+    let out = e.run_at(e.path(), &["export", "LOCAL-1"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(out.stderr.is_empty(), "{out:?}");
+    // Must end in exactly one newline.
+    assert!(
+        out.stdout.ends_with(b"\n"),
+        "must end with newline: {:?}",
+        out.stdout
+    );
+    assert!(
+        !out.stdout.ends_with(b"\n\n"),
+        "must not end with two newlines"
+    );
+    // Everything before the trailing newline must be valid JSON.
+    let body = &out.stdout[..out.stdout.len() - 1];
+    let file: Value = serde_json::from_slice(body).expect("stdout body must be valid JSON");
+    assert_eq!(ids(&file), ["LOCAL-1"]);
+}
+
+#[test]
 fn export_changes_nothing_and_does_not_sweep() {
     let e = env();
     let repo = repo(&e, "my-app");

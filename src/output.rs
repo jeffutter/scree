@@ -1,14 +1,15 @@
 use std::fmt::Write;
 
-use belay_core::{Env, Render, Report, Status as Exit, Style, Warning};
+use belay_core::{Category, Env, RawText, Render, Report, Status as Exit, Style, Warning};
 
 use crate::cli::Status;
+use crate::error::{Error, Result};
 use crate::graph::{self, Graph};
 use crate::model::{
     DecidedResult, DecisionDetail, DecisionsResult, ListResult, NextResult, TicketDetail,
 };
 use crate::streams::{self, Streams};
-use crate::{export, import, sweep};
+use crate::{import, sweep};
 
 /// `Render` for a result that serializes to its JSON and has a text view.
 macro_rules! render {
@@ -31,10 +32,6 @@ render!(DecisionDetail, |d, _s| render_text_decision(d));
 render!(DecisionsResult, |q, _s| render_text_decisions(q));
 render!(DecidedResult, |q, _s| render_text_decided(q));
 
-// `export` has one format, JSON, whatever the terminal.
-render!(export::ExportFile, |f, _s| serde_json::to_string(f)
-    .unwrap_or_default());
-
 render!(NextResult, |r, s| {
     let mut text = render_text_list(&r.list, s.color);
     let mut note = |n: String| {
@@ -56,6 +53,18 @@ render!(NextResult, |r, s| {
     }
     text
 });
+
+/// The result for a command that prints its JSON whatever the terminal: the
+/// bytes are made once here, so a value that cannot serialize is a failure
+/// (status 1) rather than silence.
+pub fn json_out<T: serde::Serialize>(value: &T) -> Result<RawText> {
+    let mut bytes = serde_json::to_vec(value).map_err(|e| {
+        // Failure: our own struct failing to serialize is a bug.
+        Error::caused(Category::Failure, "cannot serialize the result", e)
+    })?;
+    bytes.push(b'\n');
+    Ok(RawText::done(bytes))
+}
 
 /// A graph with whether its text view draws with Unicode.
 #[derive(belay_core::Report)]
@@ -485,6 +494,7 @@ pub fn use_unicode(env: &Env) -> bool {
 mod tests {
     use super::*;
     use crate::model::{Blocker, Ticket};
+    use belay_core::Categorize;
 
     fn ticket(id: &str, status: &str, title: &str) -> Ticket {
         Ticket {
@@ -601,5 +611,13 @@ mod tests {
             let got = use_unicode(&env(vars));
             assert_eq!(got, *expected, "vars={vars:?} expected unicode={expected}");
         }
+    }
+
+    #[test]
+    fn a_result_that_cannot_serialize_is_a_failure_not_silence() {
+        let unserializable = std::collections::HashMap::from([((1u8, 2u8), 3u8)]);
+        let err = json_out(&unserializable).unwrap_err();
+        assert_eq!(err.category(), Category::Failure);
+        assert_eq!(Category::Failure.exit(), 1);
     }
 }

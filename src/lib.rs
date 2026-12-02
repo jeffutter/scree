@@ -39,7 +39,7 @@ use cli::{
     WebCommand,
 };
 use error::{Error, Result};
-use output::{GraphOut, ImportOut, RelinkOut, StreamsOut, SweepOut};
+use output::{GraphOut, ImportOut, RelinkOut, StreamsOut, SweepOut, json_out};
 use scope::ScopeSel;
 use ticket::ListRequest;
 
@@ -257,7 +257,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
                 export::Selection::Ids(&a.ids)
             };
             let file = export::export(&mut conn, cwd, selection)?;
-            Ok(Reply::new(file))
+            Ok(Reply::new(json_out(&file)?))
         }
         Command::Import(a) => {
             // No sweep: a refused file or a failed import changes nothing.
