@@ -225,7 +225,7 @@ pub fn sweep_command(
     let only = match project {
         Some(p) => {
             let full = cwd.join(p);
-            let found = match scope::detect(&full)? {
+            let found = match belay_git::detect(&full)? {
                 Scope::Checkout { root } | Scope::Worktree { root, .. } => {
                     project::find_by_root(conn, &path_str(&root)?)?
                 }
@@ -235,7 +235,7 @@ pub fn sweep_command(
                 crate::error::Error::NotFound(format!("no Project at {}", p.display()))
             })?)
         }
-        None => match scope::root_of(&scope::detect(cwd)?) {
+        None => match scope::root_of(&belay_git::detect(cwd)?) {
             Some(root) => Some(project::find_by_root(conn, &path_str(root)?)?.unwrap_or(
                 project::Project {
                     id: -1,
@@ -278,7 +278,7 @@ pub fn sweep_auto(
         None => None,
     };
     let scope = match narrow {
-        Some(p) => match scope::detect(&cwd.join(p)) {
+        Some(p) => match belay_git::detect(&cwd.join(p)) {
             Ok(s) => s,
             Err(_) => return Ok(()),
         },

@@ -63,12 +63,16 @@ render!(NextResult, |r, s| {
 });
 
 /// A graph with whether its text view draws with Unicode.
+#[derive(belay_core::Report)]
+#[report(done)]
 pub struct GraphOut {
     pub graph: Graph,
     pub unicode: bool,
 }
 
 /// A stream plan with whether its text view draws with Unicode.
+#[derive(belay_core::Report)]
+#[report(done)]
 pub struct StreamsOut {
     pub streams: Streams,
     pub unicode: bool,
@@ -89,34 +93,12 @@ impl ImportOut {
 }
 
 /// What `project relink` changed, as the JSON it prints.
+#[derive(belay_core::Report)]
+#[report(done)]
 pub struct RelinkOut(pub serde_json::Value);
 
 /// `sweep` ends with status 1 when it skipped a Project.
 pub struct SweepOut(pub sweep::Report);
-
-macro_rules! done {
-    ($($ty:ty),*) => {$(
-        impl Report for $ty {
-            fn status(&self) -> Exit { Exit::Done }
-            fn warnings(&self) -> &[Warning] { &[] }
-        }
-    )*};
-}
-done!(
-    TicketDetail,
-    ListResult,
-    NextResult,
-    DecisionDetail,
-    DecisionsResult,
-    DecidedResult
-);
-done!(
-    web::control::Reply,
-    export::ExportFile,
-    GraphOut,
-    StreamsOut,
-    RelinkOut
-);
 
 impl Report for ImportOut {
     fn status(&self) -> Exit {

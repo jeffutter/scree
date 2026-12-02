@@ -29,7 +29,8 @@ pub enum Selection<'a> {
     All(&'a ScopeSel),
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, belay_core::Report)]
+#[report(done)]
 pub struct ExportFile {
     /// Every Decision linked to a ticket in the file, by number.
     pub decisions: Vec<Decision>,

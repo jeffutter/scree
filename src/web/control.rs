@@ -26,6 +26,8 @@ pub struct Status {
 /// The reply of `scree web status`: [`Status`] with the server's version and pid.
 #[derive(Clone, Debug, Serialize)]
 #[serde(transparent)]
+#[derive(belay_core::Report)]
+#[report(done)]
 pub struct Reply(pub ServerStatus<Status>);
 
 impl Status {

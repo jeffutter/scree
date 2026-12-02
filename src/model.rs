@@ -195,7 +195,8 @@ pub struct OpenDecision {
 }
 
 /// The `{"decisions": [...]}` shape returned by `decisions`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, belay_core::Report)]
+#[report(done)]
 pub struct DecisionsResult {
     pub decisions: Vec<OpenDecision>,
 }
@@ -220,7 +221,8 @@ pub struct DecidedDecision {
 }
 
 /// The `{"decisions": [...]}` shape returned by `decisions --decided`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, belay_core::Report)]
+#[report(done)]
 pub struct DecidedResult {
     pub decisions: Vec<DecidedDecision>,
 }
@@ -228,7 +230,8 @@ pub struct DecidedResult {
 /// What every `decision` command returns: a `Decision` plus the ids of the
 /// tickets it is linked to. Fields are listed out (not flattened) so the JSON
 /// key order stays alphabetical.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, belay_core::Report)]
+#[report(done)]
 pub struct DecisionDetail {
     pub answer: Option<String>,
     pub created_at: String,
@@ -267,6 +270,8 @@ pub struct SimilarDecision {
 /// key, and deserializing rebuilds the summary from the array.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(from = "RawDetail")]
+#[derive(belay_core::Report)]
+#[report(done)]
 pub struct TicketDetail {
     pub ticket: Ticket,
     pub comments: Vec<Comment>,
@@ -351,13 +356,15 @@ impl Serialize for TicketDetail {
 }
 
 /// The `{"tickets": [...]}` shape returned by `list` and `next`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, belay_core::Report)]
+#[report(done)]
 pub struct ListResult {
     pub tickets: Vec<Ticket>,
 }
 
 /// The `next` result: the list plus what was held back.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, belay_core::Report)]
+#[report(done)]
 pub struct NextResult {
     #[serde(flatten)]
     pub list: ListResult,

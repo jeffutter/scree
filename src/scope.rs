@@ -22,8 +22,8 @@ pub struct ScopeSel {
 /// `cwd` is already inside that same repository.
 pub fn project_override(project: Option<&Path>, cwd: &Path) -> Result<Option<PathBuf>> {
     let Some(p) = project else { return Ok(None) };
-    let here = detect(cwd)?;
-    let there = detect(&cwd.join(p))?;
+    let here = belay_git::detect(cwd)?;
+    let there = belay_git::detect(&cwd.join(p))?;
     Ok((root_of(&here).is_none() || root_of(&here) != root_of(&there)).then(|| p.to_path_buf()))
 }
 
@@ -37,19 +37,6 @@ impl ScopeSel {
     }
 }
 
-/// The scope of `dir`, through belay-git: `Scope::None` outside a repository
-/// (also a bare one), for a directory that does not exist (callers name gone
-/// Project roots on purpose and fall back to a lookup by stored path) and for a
-/// linked worktree whose root checkout git does not record. A submodule is its
-/// own Project. An error (exit 8, storage) means git could not run or reported
-/// a path that cannot be made canonical: the scope is unknown, and a write
-/// must not guess `LOCAL`.
-pub fn detect(dir: &Path) -> Result<Scope> {
-    Ok(belay_git::detect(dir)?)
-}
-
-/// The scope a write targets: the caller's own repo when inside one, else
-/// the repo named by `--project`, else `Unscoped` (the `LOCAL` Project).
 /// The root checkout a scope belongs to, if any.
 pub fn root_of(s: &Scope) -> Option<&Path> {
     match s {
@@ -61,14 +48,14 @@ pub fn root_of(s: &Scope) -> Option<&Path> {
 /// The scope a write targets: the caller's own repo when inside one, else
 /// the repo named by `--project`, else `None` (the `LOCAL` Project).
 pub fn for_write(cwd: &Path, project: Option<&Path>) -> Result<Scope> {
-    let here = detect(cwd)?;
+    let here = belay_git::detect(cwd)?;
     if here != Scope::None {
         return Ok(here);
     }
     let Some(p) = project else {
         return Ok(Scope::None);
     };
-    match detect(&cwd.join(p))? {
+    match belay_git::detect(&cwd.join(p))? {
         Scope::None => Err(Error::Invalid(format!(
             "{} is not inside a git repository",
             p.display()

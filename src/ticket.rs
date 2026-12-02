@@ -1531,7 +1531,7 @@ fn resolve_where(conn: &Connection, cwd: &Path, a: &ScopeSel) -> Result<Option<W
     }
     if let Some(p) = &a.project_root {
         let full = cwd.join(p);
-        let found = match scope::detect(&full)? {
+        let found = match belay_git::detect(&full)? {
             Scope::Checkout { root } | Scope::Worktree { root, .. } => root_project(conn, &root)?,
             Scope::None => project::find_by_path(conn, &full)?,
         };
@@ -1540,7 +1540,7 @@ fn resolve_where(conn: &Connection, cwd: &Path, a: &ScopeSel) -> Result<Option<W
             None => Err(Error::NotFound(format!("no Project at {}", p.display()))),
         };
     }
-    let (project, worktree) = match scope::detect(cwd)? {
+    let (project, worktree) = match belay_git::detect(cwd)? {
         Scope::None => (Some(project::local(conn)?), None),
         Scope::Checkout { root } => (root_project(conn, &root)?, None),
         Scope::Worktree { root, worktree } => {
@@ -2121,7 +2121,7 @@ pub fn move_tree(conn: &mut Connection, id: &str, target: MoveTarget) -> Result<
             }
             MoveTarget::Root => None,
             MoveTarget::Worktree(path) => {
-                let (root, worktree) = match scope::detect(path)? {
+                let (root, worktree) = match belay_git::detect(path)? {
                     Scope::None => {
                         return Err(Error::Refused(format!(
                             "{} is not inside a git repository",

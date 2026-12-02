@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use crate::cli::Status;
 use crate::error::{Error, Result};
 use crate::model::{ProjectOverview, ScopeOverview, WorktreeCount};
-use crate::scope::{self, path_str};
+use crate::scope::path_str;
 use belay_git::Scope;
 
 #[derive(Debug, Clone)]
@@ -262,7 +262,7 @@ pub fn find_or_create(conn: &Connection, root: &str, key_flag: Option<&str>) -> 
 pub fn relink(conn: &Connection, old: &Path, new: &Path) -> Result<Value> {
     let new_canon = std::fs::canonicalize(new)
         .map_err(|_| Error::NotFound(format!("{} does not exist", new.display())))?;
-    match scope::detect(&new_canon)? {
+    match belay_git::detect(&new_canon)? {
         Scope::Checkout { root } if root == new_canon => {}
         _ => {
             return Err(Error::Invalid(format!(

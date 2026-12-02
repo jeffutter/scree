@@ -55,7 +55,7 @@ fn tui_scope(project: Option<&Path>, cwd: &Path) -> Result<(belay_git::Scope, Op
         .project_root
         .as_deref()
         .map_or_else(|| cwd.to_path_buf(), |p| cwd.join(p));
-    Ok((scope::detect(&at)?, args.project_root))
+    Ok((belay_git::detect(&at)?, args.project_root))
 }
 
 /// Starts the TUI. It is a human surface: the caller passes the Caller (Role
@@ -485,22 +485,22 @@ mod tui_scope_tests {
         let plain = tmp.path().canonicalize().unwrap();
 
         let (s, root) = tui_scope(Some(&b), &plain).unwrap();
-        assert_eq!(s, scope::detect(&b).unwrap());
-        assert_ne!(s, scope::detect(&plain).unwrap());
+        assert_eq!(s, belay_git::detect(&b).unwrap());
+        assert_ne!(s, belay_git::detect(&plain).unwrap());
         assert_eq!(root.as_deref(), Some(b.as_path()));
 
         // Relative override from another repo.
         let (s, _) = tui_scope(Some(Path::new("../b")), &a).unwrap();
-        assert_eq!(s, scope::detect(&b).unwrap());
+        assert_eq!(s, belay_git::detect(&b).unwrap());
 
         // Override naming the repo cwd is already in changes nothing.
         let (s, root) = tui_scope(Some(&a), &a).unwrap();
-        assert_eq!(s, scope::detect(&a).unwrap());
+        assert_eq!(s, belay_git::detect(&a).unwrap());
         assert!(root.is_none());
 
         // No override: cwd scope.
         let (s, root) = tui_scope(None, &a).unwrap();
-        assert_eq!(s, scope::detect(&a).unwrap());
+        assert_eq!(s, belay_git::detect(&a).unwrap());
         assert!(root.is_none());
     }
 }
