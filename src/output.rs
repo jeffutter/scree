@@ -9,7 +9,6 @@ use crate::model::{
 };
 use crate::streams::{self, Streams};
 use crate::{export, import, sweep};
-use belay_core::Env;
 
 /// `Render` for a result that serializes to its JSON and has a text view.
 macro_rules! render {
@@ -170,11 +169,6 @@ impl Render for RelinkOut {
             p["root_path"].as_str().unwrap_or("")
         )
     }
-}
-
-/// Colour only on a terminal, and never when `NO_COLOR` is set non-empty.
-pub fn use_color(env: &Env) -> bool {
-    env.stdout_tty && env.get("NO_COLOR").is_none()
 }
 
 /// One line per ticket: `SCR-12  active  Title [blocked] [human]`, columns
@@ -465,26 +459,6 @@ pub fn render_text_decided(q: &DecidedResult) -> String {
 mod tests {
     use super::*;
     use crate::model::{Blocker, Ticket};
-
-    fn env(vars: &[(&str, &str)], stdout_tty: bool) -> Env {
-        Env {
-            vars: vars
-                .iter()
-                .map(|(k, v)| (k.to_string(), (*v).into()))
-                .collect(),
-            stdin_tty: stdout_tty,
-            stdout_tty,
-            ..Env::default()
-        }
-    }
-
-    #[test]
-    fn color_rules() {
-        assert!(use_color(&env(&[], true)));
-        assert!(!use_color(&env(&[], false)));
-        assert!(!use_color(&env(&[("NO_COLOR", "1")], true)));
-        assert!(use_color(&env(&[("NO_COLOR", "")], true)));
-    }
 
     fn ticket(id: &str, status: &str, title: &str) -> Ticket {
         Ticket {

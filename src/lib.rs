@@ -32,7 +32,7 @@ pub mod web;
 use std::path::{Path, PathBuf};
 
 use belay_core::Role;
-use belay_core::{Caller, Env};
+use belay_core::{Caller, Env, Style};
 use belay_core::{Format, FormatReason, RawText, Reply};
 use cli::{
     Command, CommentCommand, CriteriaCommand, DecisionCommand, DepCommand, ProjectCommand, Root,
@@ -66,6 +66,7 @@ fn start_tui(
     project: Option<&Path>,
     identity: &Caller,
     env: &Env,
+    style: Style,
     cwd: &Path,
 ) -> Result<()> {
     tui::check_tty(env)?;
@@ -81,6 +82,7 @@ fn start_tui(
         project_root.as_deref(),
         identity,
         env,
+        style,
     )
 }
 
@@ -120,7 +122,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
             Some(c) => c.clone(),
             None => cli.caller_with_role(Role::Human).expect(HUMAN_ROLE),
         };
-        start_tui(db, project.as_deref(), &caller, env, cwd)?;
+        start_tui(db, project.as_deref(), &caller, env, cli.style(), cwd)?;
         return Ok(Reply::new(RawText::empty()));
     }
     if let Some(Command::Web {

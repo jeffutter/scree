@@ -1,10 +1,10 @@
-//! Colors, icons and borders. Every decision about NO_COLOR and non-Unicode
-//! terminals lives here so widgets never branch on the environment.
+//! Colors, icons and borders. Colour arrives from the caller's `Style`; every
+//! decision about non-Unicode terminals lives here so widgets never branch on
+//! the environment.
 
 use ratatui::style::{Color, Modifier, Style};
 
-use crate::output;
-use belay_core::Env;
+use belay_core::{Env, Style as TextStyle};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Theme {
@@ -28,10 +28,10 @@ impl Theme {
         Theme { color, unicode }
     }
 
-    /// Color follows `output::use_color` (tty and NO_COLOR). Unicode is off
-    /// when the first non-empty of LC_ALL, LC_CTYPE, LANG does not name UTF-8,
-    /// or when TERM is `linux` or `dumb`.
-    pub fn from_env(env: &Env) -> Self {
+    /// Color comes from the caller's `TextStyle`; Unicode is off when the first
+    /// non-empty of LC_ALL, LC_CTYPE, LANG does not name UTF-8, or when TERM is
+    /// `linux` or `dumb`.
+    pub fn from_style_and_env(style: &TextStyle, env: &Env) -> Self {
         let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
             .iter()
             .find_map(|k| env.get(k))
@@ -39,7 +39,7 @@ impl Theme {
         let utf8 = locale.is_some_and(|l| l.contains("utf-8") || l.contains("utf8"));
         let term_ok = !matches!(env.get("TERM"), Some("linux" | "dumb"));
         Theme {
-            color: output::use_color(env),
+            color: style.color,
             unicode: utf8 && term_ok,
         }
     }
@@ -179,15 +179,16 @@ mod tests {
     }
 
     #[test]
-    fn from_env_honors_no_color() {
-        assert!(Theme::from_env(&env(&[], true)).color);
-        assert!(!Theme::from_env(&env(&[("NO_COLOR", "1")], true)).color);
-        assert!(!Theme::from_env(&env(&[], false)).color);
+    fn theme_takes_colour_from_the_style_argument() {
+        let no_tty = env(&[], false);
+        assert!(Theme::from_style_and_env(&TextStyle { color: true }, &no_tty).color);
+        assert!(!Theme::from_style_and_env(&TextStyle { color: false }, &no_tty).color);
     }
 
     #[test]
-    fn from_env_detects_unicode() {
-        let u = |vars| Theme::from_env(&env(vars, true)).unicode;
+    fn from_style_and_env_detects_unicode() {
+        let u =
+            |vars| Theme::from_style_and_env(&TextStyle { color: false }, &env(vars, true)).unicode;
         assert!(u(&[("LANG", "en_US.UTF-8")]));
         assert!(u(&[("LC_ALL", "C.utf8"), ("LANG", "C")]));
         assert!(!u(&[("LANG", "C")]));
