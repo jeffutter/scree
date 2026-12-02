@@ -1,8 +1,4 @@
 //! Library-level tests for the web UI's create-from-pick function.
-#![allow(
-    clippy::disallowed_macros,
-    reason = "test code reads the environment and reports skips on stderr; the lint targets production code"
-)]
 
 mod common;
 

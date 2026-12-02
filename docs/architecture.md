@@ -57,7 +57,7 @@ Inputs: nixpkgs-unstable, flake-utils, rust-overlay, crane. One rust-overlay too
 - `packages.default`: the binary, built with `doCheck = false` because nextest runs as a check.
 - `packages.skill`: a directory holding `SKILL.md`, produced by `scree skill` and verified by `scree skill --check`, so another flake can link it as a skill directory.
 - `packages.herdr-mod`: the Herdr mod from `herdr/scree/mods/scree`, laid out as a Herdr home's `mods/` folder with its `scree` binary pinned to this flake's package. The build runs the mod's node test first. See [`herdr/README.md`](../herdr/README.md).
-- `checks`: `build`, `herdr-mod`, `clippy` (`--all-targets -- -D warnings`), `fmt`, `nextest` (with `git` in `nativeCheckInputs`).
+- `checks`: `build`, `herdr-mod`, `clippy` (`--lib --bins`, with clippy.toml's disallowed lints), `clippy-tests` (`--tests`, those two lints off), `fmt`, `nextest` (with `git` in `nativeCheckInputs`).
 - `devShells.default`: toolchain, cargo-nextest, cargo-release, cargo-watch, clang, sqlite, and mold on Linux.
 - `formatter`: nixpkgs-fmt.
 

@@ -1,11 +1,6 @@
 //! Raw mode, the alternate screen and mouse capture, always undone: by Drop on
 //! a normal or error exit, and by a panic hook before the panic message prints.
 
-#![allow(
-    clippy::disallowed_methods,
-    reason = "this module owns the terminal: raw mode, alternate screen and mouse capture are written to stdout"
-)]
-
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -14,6 +9,16 @@ use ratatui::crossterm::execute;
 use ratatui::crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
+
+/// The terminal's output stream. Every write this module and the TUI make to
+/// the terminal goes through here, so the one lint exception is one line.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the TUI owns the terminal: belay has no terminal-session API (docs/belay-findings.md)"
+)]
+pub fn out() -> io::Stdout {
+    io::stdout()
+}
 
 /// Whether the TUI currently wants the mouse, so `Suspended` can take it back.
 static MOUSE: AtomicBool = AtomicBool::new(false);
@@ -36,7 +41,7 @@ pub fn set_mouse(on: bool) -> io::Result<()> {
     if MOUSE.swap(on, Ordering::Relaxed) == on {
         return Ok(());
     }
-    write_mouse(&mut io::stdout(), on)
+    write_mouse(&mut out(), on)
 }
 
 /// Write the escape sequences that release the mouse, leave the alternate
@@ -49,7 +54,7 @@ pub fn write_restore(w: &mut impl Write) -> io::Result<()> {
 fn restore() {
     // Best effort: the terminal may already be gone.
     let _ = disable_raw_mode();
-    let _ = write_restore(&mut io::stdout());
+    let _ = write_restore(&mut out());
 }
 
 /// Holds the terminal in TUI mode; dropping it restores it.
@@ -64,7 +69,7 @@ impl Guard {
         }));
         enable_raw_mode()?;
         let guard = Guard(());
-        execute!(io::stdout(), EnterAlternateScreen)?;
+        execute!(out(), EnterAlternateScreen)?;
         Ok(guard)
     }
 }
@@ -85,7 +90,7 @@ impl Suspended {
         disable_raw_mode()?;
         // Constructed first so Drop still resumes if leaving the screen fails.
         let s = Suspended(());
-        write_restore(&mut io::stdout())?;
+        write_restore(&mut out())?;
         Ok(s)
     }
 }
@@ -93,9 +98,9 @@ impl Suspended {
 impl Drop for Suspended {
     fn drop(&mut self) {
         let _ = enable_raw_mode();
-        let _ = execute!(io::stdout(), EnterAlternateScreen);
+        let _ = execute!(out(), EnterAlternateScreen);
         if MOUSE.load(Ordering::Relaxed) {
-            let _ = write_mouse(&mut io::stdout(), true);
+            let _ = write_mouse(&mut out(), true);
         }
     }
 }

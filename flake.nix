@@ -78,7 +78,11 @@
           # rusqlite uses the bundled feature, so the default (a C compiler) is enough.
           nativeCheckInputs = [ pkgs.git ];
           # tests/web_live.rs drives the /test/* routes of this feature.
-          clippyExtraArgs = "--all-targets --features test-routes -- -D warnings";
+          # Production code is linted with clippy.toml's disallowed lints; test code
+          # (clippy-tests) reads the environment and prints skip notes, so it runs
+          # with those two lints off.
+          clippyExtraArgs = "--lib --bins --features test-routes -- -D warnings";
+          clippyTestArgs = "--tests --features test-routes -- -D warnings -A clippy::disallowed_methods -A clippy::disallowed_macros";
           nextestExtraArgs = "--features test-routes";
           extraChecks = {
             inherit herdr-mod;

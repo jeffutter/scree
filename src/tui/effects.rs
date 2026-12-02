@@ -10,7 +10,7 @@ use super::state::{Effect, Event, Lifecycle, LoadSpec, ScopeMode, TextField};
 use crate::actions;
 use crate::cli::Status;
 use crate::decision;
-use crate::identity::Identity;
+use crate::identity::{Env, Identity};
 use crate::scope::ScopeSel;
 use crate::ticket;
 use crate::ticket::ListRequest;
@@ -161,16 +161,12 @@ pub fn run_effect(
 }
 
 /// The editor command: $VISUAL, else $EDITOR, else vi.
-#[allow(
-    clippy::disallowed_methods,
-    reason = "TUI kept as is: the editor is chosen from $VISUAL/$EDITOR at the moment it is launched"
-)]
-pub fn editor_command() -> String {
+pub fn editor_command(env: &Env) -> String {
     ["VISUAL", "EDITOR"]
         .iter()
-        .filter_map(|k| std::env::var(k).ok())
+        .filter_map(|k| env.get(k))
         .find(|v| !v.trim().is_empty())
-        .unwrap_or_else(|| "vi".into())
+        .map_or_else(|| "vi".into(), String::from)
 }
 
 /// Run `cmd` (split on whitespace, no shell, so `code -w` works) on `path`

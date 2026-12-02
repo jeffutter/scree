@@ -76,10 +76,6 @@ pub fn check(headers: &HeaderMap, method: &Method, rule: &HostRule) -> Result<()
     Ok(())
 }
 
-#[allow(
-    clippy::disallowed_macros,
-    reason = "web kept as is: the per-request log line goes to stderr"
-)]
 pub async fn guard(State(rule): State<Arc<HostRule>>, req: Request, next: Next) -> Response {
     let method = req.method().clone();
     let route = req.uri().path().to_string();
@@ -98,14 +94,9 @@ pub async fn guard(State(rule): State<Arc<HostRule>>, req: Request, next: Next) 
         Some(Logged {
             kind,
             detail: Some(d),
-        }) => eprintln!(
-            "scree web: {method} {route} {status} {kind}: {}",
-            d.replace('\n', " ")
-        ),
-        Some(Logged { kind, detail: None }) => {
-            eprintln!("scree web: {method} {route} {status} {kind}")
-        }
-        None => eprintln!("scree web: {method} {route} {status}"),
+        }) => tracing::info!("{method} {route} {status} {kind}: {}", d.replace('\n', " ")),
+        Some(Logged { kind, detail: None }) => tracing::info!("{method} {route} {status} {kind}"),
+        None => tracing::info!("{method} {route} {status}"),
     }
     resp
 }

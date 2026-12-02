@@ -59,10 +59,6 @@ struct AppState {
     live: Arc<Live>,
 }
 
-#[allow(
-    clippy::disallowed_macros,
-    reason = "web kept as is: the listening line and open-network warning go to stderr"
-)]
 async fn serve(state: AppState, cfg: config::Config) -> Result<()> {
     // Held until this returns: it makes this the database's only server.
     let claim = control::acquire(&state.db)?;
@@ -107,8 +103,8 @@ async fn serve(state: AppState, cfg: config::Config) -> Result<()> {
 
     if cfg.open {
         view::layout::set_network_open();
-        eprintln!(
-            "scree web: WARNING: listening on a network address; anyone on the network can \
+        tracing::warn!(
+            "WARNING: listening on a network address; anyone on the network can \
              read and change tickets, there is no login. Use only on a network you trust."
         );
     }
@@ -117,7 +113,7 @@ async fn serve(state: AppState, cfg: config::Config) -> Result<()> {
     let discovery = control::serve(claim, control::Status::of(local))?;
     // Before the listening line: a caller may signal as soon as it reads it.
     let signal = shutdown_signal()?;
-    eprintln!("scree web: listening on http://{local}");
+    tracing::info!("listening on http://{local}");
     let (stop_tx, mut stop) = watch::channel(false);
     let serving = axum::serve(listener, router).with_graceful_shutdown(async move {
         let _ = stop.wait_for(|s| *s).await;

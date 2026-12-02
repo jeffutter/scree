@@ -1,8 +1,7 @@
 # belay findings
 
 Things belay lacks or does differently from what scree needs, found while
-porting. Each entry: tried / expected / happened / suggested fix. Nothing here
-is fixed in belay; scree works around it.
+porting. Each entry: tried / expected / happened / suggested fix. Entries under "Clippy lint exceptions (SCR-78)" were fixed in belay.
 
 Baseline binary (built from e7631fa, version 0.8.0), for behavior diffs in
 later tickets: `/tmp/claude-1000/-home-jeffutter-src-scree/4a86d505-a1d1-4156-ba4b-30087152be0d/scratchpad/scree-old/target/debug/scree`
@@ -207,6 +206,13 @@ Consumers checked, report only: `herdr/scree/mods/scree/main.js` parses the last
 - Open follow-ups: SCR-72, SCR-73, SCR-74, SCR-75 (each a regression or gap found here, not yet fixed).
 - Design doc "Behavior that changes" table: the suggested rows above (git cannot run, discovery exit 8, non-UTF-8 stdin exit, terminal stdin refusal, error format under `--text`, `skill --check` wording) are not yet added to it. That doc is not in this tree.
 - Non-UTF-8 stdin now exits 4 (`invalid`), decided in SCR-77 in favour of belay's category.
+
+## Clippy lint exceptions (SCR-78)
+
+- Env and tty: scree's own `identity::Env` (String values, no stderr tty) is gone; `identity::Env` re-exports `belay_core::Env` and `main.rs` passes `cli.env()`. Behavior difference accepted: values are `OsString`, and a non-UTF-8 value reads as unset through `get` (it was dropped before). `$VISUAL` / `$EDITOR` read through `env.get`.
+- stderr lines (sweep warnings, `scree web` listening, open-network and per-request lines): they are neither results nor warnings of a command. Tried `Cli::warn` (needs a `Cli` that an axum handler does not hold, and prints `warning: ` itself). Happened: no logging API. Fixed in belay: `Cli::init_logging()` sends `tracing` events to stderr (level from `SCREE_LOG`, default `info`); scree logs with `tracing::info!`/`warn!` and calls it once in `main`. Output differs: each stderr line now carries belay's `tracing` format (timestamp, level, target) instead of a bare line.
+- Terminal ownership (raw mode, alternate screen, mouse): belay has no terminal-session API and it is outside its scope (crossterm and ratatui). Decision: one narrow allow, `terminal::out()` in `src/tui/terminal.rs`, the only place the TUI touches `io::stdout()`.
+- Test code: clippy has no per-target setting for `disallowed_methods`. Fixed in belay: `mkTool` takes `clippyTestArgs`, a second check `clippy-tests`. scree lints `--lib --bins` with the lints and `--tests` with `-A clippy::disallowed_methods -A clippy::disallowed_macros`. A local `cargo clippy --all-targets -- -D warnings` now reports the test code's env reads; run the two commands in AGENTS.md instead.
 
 ## Re-lock after a belay history rewrite
 

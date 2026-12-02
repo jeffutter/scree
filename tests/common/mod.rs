@@ -6,10 +6,6 @@
 //! new file imports it. Compiled into every integration binary through
 //! `mod common;`, never as a target of its own, so items only some binaries
 //! use are allowed to look dead.
-#![allow(
-    clippy::disallowed_methods,
-    reason = "test code reads the environment and reports skips on stderr; the lint targets production code"
-)]
 #![allow(dead_code)]
 
 use std::ffi::OsString;

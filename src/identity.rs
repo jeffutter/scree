@@ -1,7 +1,5 @@
 //! Who is calling: role, author and session, resolved once per run.
 
-use std::collections::HashMap;
-
 use clap::ValueEnum;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -20,39 +18,8 @@ impl Role {
 }
 
 /// The process facts identity and output decisions depend on, injected so
-/// tests need no real environment or terminal.
-#[derive(Debug, Clone, Default)]
-pub struct Env {
-    pub vars: HashMap<String, String>,
-    pub stdin_tty: bool,
-    pub stdout_tty: bool,
-}
-
-impl Env {
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "the one place the process environment and tty state are read; everything else takes an Env"
-    )]
-    pub fn from_process() -> Self {
-        use std::io::IsTerminal;
-        Env {
-            // vars() panics on non-UTF-8 entries; skip them instead.
-            vars: std::env::vars_os()
-                .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
-                .collect(),
-            stdin_tty: std::io::stdin().is_terminal(),
-            stdout_tty: std::io::stdout().is_terminal(),
-        }
-    }
-
-    /// A variable's value; unset and empty both read as `None`.
-    pub fn get(&self, name: &str) -> Option<&str> {
-        self.vars
-            .get(name)
-            .map(String::as_str)
-            .filter(|v| !v.is_empty())
-    }
-}
+/// tests need no real environment or terminal. belay builds the real one.
+pub use belay_core::Env;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Identity {
@@ -103,10 +70,11 @@ mod tests {
         Env {
             vars: vars
                 .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .map(|(k, v)| (k.to_string(), (*v).into()))
                 .collect(),
             stdin_tty,
             stdout_tty,
+            ..Env::default()
         }
     }
 

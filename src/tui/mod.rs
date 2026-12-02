@@ -42,10 +42,6 @@ fn terminal_err(e: std::io::Error) -> Error {
     Error::Other(format!("terminal error: {e}"))
 }
 
-#[allow(
-    clippy::disallowed_methods,
-    reason = "TUI kept as is: it owns the terminal and draws to stdout"
-)]
 pub fn run(
     conn: &mut Connection,
     db_path: &Path,
@@ -62,7 +58,7 @@ pub fn run(
         theme::Theme::from_env(env),
     );
     let _guard = terminal::Guard::enter().map_err(terminal_err)?;
-    let mut term = Terminal::new(CrosstermBackend::new(std::io::stdout())).map_err(terminal_err)?;
+    let mut term = Terminal::new(CrosstermBackend::new(terminal::out())).map_err(terminal_err)?;
     term.clear().map_err(terminal_err)?;
 
     update(
@@ -80,7 +76,7 @@ pub fn run(
                     let r = effects::external_edit(conn, &id, field, identity, |path| {
                         let _suspended = terminal::Suspended::new()
                             .map_err(|e| format!("cannot leave the TUI: {e}"))?;
-                        effects::run_editor(&effects::editor_command(), path)
+                        effects::run_editor(&effects::editor_command(env), path)
                     });
                     // Whatever the editor drew is gone from our screen state.
                     term.clear().map_err(terminal_err)?;

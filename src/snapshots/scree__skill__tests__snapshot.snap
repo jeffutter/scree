@@ -259,7 +259,7 @@ The first Available ticket for the caller's Role
 - `--all-projects`: Every Project
 - `--project-root <PROJECT_ROOT>`: Narrow to the Project at this root
 
-### `scree reorder <ID> [OPTIONS]`
+### `scree reorder <ID> <--before <BEFORE>|--after <AFTER>|--first|--last>`
 
 Move a ticket relative to a sibling, or first or last; give exactly one of --before, --after, --first, --last
 
@@ -269,7 +269,7 @@ Move a ticket relative to a sibling, or first or last; give exactly one of --bef
 - `--first`: Place first in its sibling set
 - `--last`: Place last in its sibling set
 
-### `scree move <ID> [OPTIONS]`
+### `scree move <ID> <--worktree <WORKTREE>|--root>`
 
 Move a ticket and its subtasks to another Worktree of its Project; give exactly one of --worktree, --root
 

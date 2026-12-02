@@ -39,6 +39,9 @@ fn main() -> ExitCode {
         Ok(parsed) => parsed,
         Err(status) => return status,
     };
+    // Sweep warnings and the web server's lines are `tracing` events; belay
+    // sends them to standard error.
+    cli.init_logging();
     shim(cli, root)
 }
 
@@ -67,7 +70,7 @@ fn shim(cli: Cli, root: Root) -> ExitCode {
         Ok(c) => c,
         Err(e) => return cli.finish::<scree::output::Reply, _>(Err(e)),
     };
-    let env = Env::from_process();
+    let env = cli.env().clone();
     let globals = cli.globals();
     let flags = globals.identity.clone().unwrap_or_default();
     let role = explicit_role(&cli, &env);

@@ -284,10 +284,6 @@ pub fn sweep_command(
 ///
 /// `narrow` is an explicit `--project-root`; otherwise the caller's own
 /// repo, or `--project`, picks the Project, as for a write.
-#[allow(
-    clippy::disallowed_macros,
-    reason = "sweep warnings are advisory and go to stderr on purpose; see the comment in the body"
-)]
 pub fn sweep_auto(
     conn: &mut Connection,
     env: &Env,
@@ -331,17 +327,17 @@ pub fn sweep_auto(
     match outcome {
         Ok(r) => {
             for s in &r.skipped {
-                eprintln!("warning: sweep skipped {}: {}", s.project, s.reason);
+                tracing::warn!("sweep skipped {}: {}", s.project, s.reason);
             }
             let (n, archived, abandoned) = r.totals();
             if n > 0 {
-                eprintln!(
+                tracing::info!(
                     "swept {n} closed worktree{}: {archived} archived, {abandoned} abandoned",
                     if n == 1 { "" } else { "s" }
                 );
             }
         }
-        Err(e) => eprintln!("warning: sweep failed: {e}"),
+        Err(e) => tracing::warn!("sweep failed: {e}"),
     }
     Ok(())
 }

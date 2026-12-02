@@ -560,7 +560,7 @@ mod tests {
         let env = |pairs: &[(&str, &str)]| Env {
             vars: pairs
                 .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .map(|(k, v)| (k.to_string(), (*v).into()))
                 .collect(),
             ..Default::default()
         };

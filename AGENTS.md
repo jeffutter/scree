@@ -17,7 +17,8 @@ cargo build
 cargo nextest run                      # the test runner CI uses
 cargo nextest run <test_name>          # one test (name substring)
 cargo nextest run --test lifecycle     # one integration file in tests/
-cargo clippy --all-targets -- -D warnings
+cargo clippy --lib --bins -- -D warnings
+cargo clippy --tests -- -D warnings -A clippy::disallowed_methods -A clippy::disallowed_macros   # test code may read env and print
 cargo fmt --check
 nix flake check                        # build + clippy + fmt + nextest, as CI runs it
 cargo insta review                     # accept changed insta snapshots

@@ -114,10 +114,11 @@ mod tests {
         Env {
             vars: vars
                 .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .map(|(k, v)| (k.to_string(), (*v).into()))
                 .collect(),
             stdin_tty: tty,
             stdout_tty: tty,
+            ..Env::default()
         }
     }
 

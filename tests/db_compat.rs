@@ -5,11 +5,6 @@
 //! last commit before the port: `git archive e7631fa | tar -x -C <dir>`, then
 //! `cargo build`). Without it the comparison tests print a note and pass, so a
 //! checkout with no baseline still runs the rest of the suite.
-#![allow(
-    clippy::disallowed_methods,
-    clippy::disallowed_macros,
-    reason = "test code reads the environment and reports skips on stderr; the lint targets production code"
-)]
 
 mod common;
 
