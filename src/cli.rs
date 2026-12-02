@@ -548,7 +548,7 @@ pub enum CommentCommand {
 
 #[derive(Debug, Subcommand, belay_core::Specs)]
 pub enum DecisionCommand {
-    /// Record a question or choice for a human, linked to a ticket; use this, never `add`, however the entry is phrased; ids are D-<n> per Project (KEY-D-<n> names another Project)
+    /// Record a question or choice for a human, linked to a ticket; use this, never `add`, however the entry is phrased; ids are `D-<n>` per Project (`KEY-D-<n>` names another Project)
     #[belay(writes)]
     Add {
         ticket: String,

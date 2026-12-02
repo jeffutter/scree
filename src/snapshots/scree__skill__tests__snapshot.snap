@@ -382,7 +382,7 @@ Replace the body of a comment, keeping its id and author
 
 ### `scree decision add <TICKET> <QUESTION|--question-file <PATH>> [OPTIONS]`
 
-Record a question or choice for a human, linked to a ticket; use this, never `add`, however the entry is phrased; ids are D-<n> per Project (KEY-D-<n> names another Project)
+Record a question or choice for a human, linked to a ticket; use this, never `add`, however the entry is phrased; ids are `D-<n>` per Project (`KEY-D-<n>` names another Project)
 
 - `<TICKET>` (required)
 - `<QUESTION>`: The question or choice, or `-` for stdin

@@ -240,7 +240,7 @@ fn validate(file: &ExportFile) -> std::result::Result<(), String> {
     Ok(())
 }
 
-/// Write a file that [`read`] accepted into the Project a write from `cwd`
+/// Write a file that [`parse`] accepted into the Project a write from `cwd`
 /// targets, which is created only if there is a record to put in it. Nothing
 /// sweeps.
 pub fn import(
