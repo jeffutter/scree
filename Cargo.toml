@@ -42,12 +42,12 @@ tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "signal", "s
 
 # belay: the shared CLI contract (flags, caller, output, exit codes). All six
 # crates resolve to one revision.
-belay-cli = { git = "https://github.com/jeffutter/belay", rev = "de39ed5" }
-belay-core = { git = "https://github.com/jeffutter/belay", rev = "de39ed5" }
-belay-skill = { git = "https://github.com/jeffutter/belay", rev = "de39ed5" }
-belay-sqlite = { git = "https://github.com/jeffutter/belay", rev = "de39ed5" }
-belay-git = { git = "https://github.com/jeffutter/belay", rev = "de39ed5" }
-belay-discovery = { git = "https://github.com/jeffutter/belay", rev = "de39ed5" }
+belay-cli = { git = "https://github.com/jeffutter/belay", rev = "496f590" }
+belay-core = { git = "https://github.com/jeffutter/belay", rev = "496f590" }
+belay-skill = { git = "https://github.com/jeffutter/belay", rev = "496f590" }
+belay-sqlite = { git = "https://github.com/jeffutter/belay", rev = "496f590" }
+belay-git = { git = "https://github.com/jeffutter/belay", rev = "496f590" }
+belay-discovery = { git = "https://github.com/jeffutter/belay", rev = "496f590" }
 
 [features]
 # Routes that exist only so tests can drive the error contract and the live
@@ -55,7 +55,7 @@ belay-discovery = { git = "https://github.com/jeffutter/belay", rev = "de39ed5" 
 test-routes = []
 
 [dev-dependencies]
-belay-test = { git = "https://github.com/jeffutter/belay", rev = "de39ed5" }
+belay-test = { git = "https://github.com/jeffutter/belay", rev = "496f590" }
 insta = "1.49.0"
 rusqlite = "0.43.0"
 serde_json = "1.0.154"

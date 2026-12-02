@@ -25,6 +25,7 @@ pub fn status(e: &Error) -> StatusCode {
         | Error::Git(_)
         | Error::Discovery(_)
         | Error::Skill(_)
+        | Error::Cli(_)
         | Error::Storage(_)
         | Error::Other(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }

@@ -17,7 +17,6 @@ mod state;
 mod test_routes;
 pub mod view;
 
-use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,7 +25,6 @@ use std::time::Duration;
 use axum::Router;
 use axum::middleware;
 use axum::routing::{get, post};
-use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::watch;
 
 use crate::error::{Error, Result};
@@ -112,7 +110,7 @@ async fn serve(state: AppState, cfg: config::Config) -> Result<()> {
     // until this returns: dropping it removes the socket, last of all.
     let discovery = control::serve(claim, control::Status::of(local))?;
     // Before the listening line: a caller may signal as soon as it reads it.
-    let signal = shutdown_signal()?;
+    let signal = belay_cli::shutdown_signal()?;
     tracing::info!("listening on http://{local}");
     let (stop_tx, mut stop) = watch::channel(false);
     let serving = axum::serve(listener, router).with_graceful_shutdown(async move {
@@ -133,15 +131,4 @@ async fn serve(state: AppState, cfg: config::Config) -> Result<()> {
     watcher_stop.store(true, Ordering::Relaxed);
     drop(discovery);
     result
-}
-
-/// Registers the handlers now; the returned future ends on SIGINT or SIGTERM.
-fn shutdown_signal() -> Result<impl Future<Output = ()>> {
-    let handler =
-        |kind| signal(kind).map_err(|e| Error::Other(format!("cannot handle signals: {e}")));
-    let mut term = handler(SignalKind::terminate())?;
-    let mut int = handler(SignalKind::interrupt())?;
-    Ok(async move {
-        tokio::select! { _ = term.recv() => {}, _ = int.recv() => {} }
-    })
 }
