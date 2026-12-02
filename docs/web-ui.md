@@ -138,20 +138,22 @@ Every page is rendered through `view::layout::page` (`src/web/view/layout.rs`): 
 - **Theme**: follows the system setting through `tokens.css` (`prefers-color-scheme`); there is no toggle.
 - **Banner**: "N open Decisions block M Tickets", a link to `/decisions`. Shown on every page except the Decisions route (`show_banner`), and hidden when no Decision is open. M counts distinct Tickets, so a Ticket behind two Decisions counts once. It shows counts only, never Decision text.
 - **Help overlay**: `?` opens it, `Esc` closes it; keys are ignored while typing and with Ctrl, Alt or Meta held. It lists exactly the rows of `components::KEYS`. Each screen ticket that defines a key adds its row there with a test.
-- A database error renders the shared error component with status 500.
+- A database error renders the shared error component; the status follows the Errors table below.
 
 ## Errors
 
 A failed request answers with a non-2xx status and an HTML fragment `<div id="err-CONTROL" class="notice notice-error" role="alert">`, built by `components::field_error`. `CONTROL` names the control that caused it; the page keeps an empty `<div id="err-CONTROL">` next to that control, and the fragment replaces it. The status says what kind of failure it was and is the only signal: there is no `X-Scree-Error` header (a test asserts no response carries one).
 
-| Library error | Status |
+| Category | Status |
 |---|---|
-| `Usage` | 400 |
-| `NotFound` | 404 |
-| `Conflict` | 409 |
-| `Refused` (a rule said no) | 422 |
-| `Db`, `Io`, `SchemaTooNew`, `Other` | 500, with a generic message; the detail goes to the log |
-| too many live streams | 503 |
+| `usage` | 400 |
+| `not_found` | 404 |
+| `conflict` | 409 |
+| `invalid`, `refused` | 422 |
+| `failure`, `storage` | 500, with a generic message; the detail goes to the log |
+| `busy` (locked database, too many live streams) | 503 |
+
+The status comes from belay's `Category::http_status` (`belay-core/src/error.rs`); scree does not maintain its own mapping.
 
 A handler returns `WebError::new(err, "control")` (`src/web/error.rs`); nothing else builds an error response.
 
@@ -184,7 +186,7 @@ Proof:
 
 ## Logging
 
-One line per request on stderr: `scree web: METHOD ROUTE STATUS`, plus the error kind (`refused`, `conflict`, `not_found`, `usage`, `database`, `failure`, `busy`) when the handler failed. A 500 appends `: DETAIL`, which the client never sees. `ROUTE` is the path without the query.
+One line per request on stderr: `scree web: METHOD ROUTE STATUS`, plus the error kind (`refused`, `conflict`, `not_found`, `usage`, `database`, `failure`, `busy`) when the handler failed. A 5xx appends `: DETAIL`, which the client never sees. `ROUTE` is the path without the query.
 
 ## Test routes
 
@@ -202,7 +204,7 @@ The page and the live view `/ticket/ID` (an arm of `sse::render_view`) share `ti
 
 ## Ticket detail writes
 
-`src/web/handlers.rs` holds the POST routes under `/ticket/ID/...`. Each parses a urlencoded form (`form_urlencoded`; an absent field and a blank one read the same, so an unchecked box means false), calls one `actions::*` function inside `blocking` as the web's Identity (always the human Role, `AppState::identity`), and answers 200 with the refreshed `id="ticket"` region (the same `ticket::region` as the page and the live view). A failure is a `WebError` naming the control: the status follows the Errors table (Usage 400, NotFound 404, Conflict 409, Refused 422). A ticket removed after the write renders the gone state. The Origin guard applies to all of them.
+`src/web/handlers.rs` holds the POST routes under `/ticket/ID/...`. Each parses a urlencoded form (`form_urlencoded`; an absent field and a blank one read the same, so an unchecked box means false), calls one `actions::*` function inside `blocking` as the web's Identity (always the human Role, `AppState::identity`), and answers 200 with the refreshed `id="ticket"` region (the same `ticket::region` as the page and the live view). A failure is a `WebError` naming the control: the status follows the Errors table above. A ticket removed after the write renders the gone state. The Origin guard applies to all of them.
 
 | Route | Form fields | Control (`err-...`) |
 |---|---|---|

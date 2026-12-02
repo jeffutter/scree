@@ -164,11 +164,14 @@ pub async fn new_page(State(state): State<AppState>, Scoped(scope): Scoped) -> R
                 p class="more" { a href="/" { "Back to the list" } }
             },
         ),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            None,
-            components::error("Could not read the database", &unreadable(&e, &mut logged)),
-        ),
+        Err(e) => {
+            let (status, hint) = unreadable(&e, &mut logged);
+            (
+                status,
+                None,
+                components::error("Could not read the database", &hint),
+            )
+        }
     };
     let ctx = PageCtx {
         route: Route::List,

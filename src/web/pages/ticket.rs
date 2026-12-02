@@ -940,12 +940,15 @@ pub async fn show(State(state): State<AppState>, Path(id): Path<String>) -> Resp
             };
             (status, banner, title, body)
         }
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            None,
-            "Error".into(),
-            components::error("Could not read the database", &unreadable(&e, &mut logged)),
-        ),
+        Err(e) => {
+            let (status, hint) = unreadable(&e, &mut logged);
+            (
+                status,
+                None,
+                "Error".into(),
+                components::error("Could not read the database", &hint),
+            )
+        }
     };
     let ctx = PageCtx {
         route: Route::List,

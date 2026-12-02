@@ -336,16 +336,19 @@ pub async fn index(
         Err(e @ (Error::Usage(_) | Error::NotFound(_))) => {
             return WebError::new(e, "ledger").into_response();
         }
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            PageCtx {
-                route: Route::Ledger,
-                role,
-                scope: &filter,
-                banner: None,
-            },
-            components::error("Could not read the database", &unreadable(&e, &mut logged)),
-        ),
+        Err(e) => {
+            let (status, hint) = unreadable(&e, &mut logged);
+            (
+                status,
+                PageCtx {
+                    route: Route::Ledger,
+                    role,
+                    scope: &filter,
+                    banner: None,
+                },
+                components::error("Could not read the database", &hint),
+            )
+        }
     };
     (
         status,

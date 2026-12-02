@@ -429,16 +429,19 @@ pub async fn index(
             },
             body,
         ),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            PageCtx {
-                route: Route::List,
-                role,
-                scope: &filter,
-                banner: None,
-            },
-            components::error("Could not read the database", &unreadable(&e, &mut logged)),
-        ),
+        Err(e) => {
+            let (status, hint) = unreadable(&e, &mut logged);
+            (
+                status,
+                PageCtx {
+                    route: Route::List,
+                    role,
+                    scope: &filter,
+                    banner: None,
+                },
+                components::error("Could not read the database", &hint),
+            )
+        }
     };
     (
         status,
