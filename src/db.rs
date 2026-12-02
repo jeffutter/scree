@@ -19,7 +19,7 @@ const MIGRATIONS: &[&str] = &[
 ];
 
 /// The schema: the migrations above and the SQL function migration 8 calls.
-const DATABASE: belay_sqlite::Database = belay_sqlite::Database {
+pub(crate) const DATABASE: belay_sqlite::Database = belay_sqlite::Database {
     migrations: MIGRATIONS,
     setup: register_uuid_v7,
 };

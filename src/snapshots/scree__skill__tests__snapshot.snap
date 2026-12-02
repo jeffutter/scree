@@ -438,6 +438,10 @@ The queue of open Decisions awaiting a human answer
 - `--all-projects`: Every Project
 - `--project-root <PROJECT_ROOT>`: Narrow to the Project at this root
 
+### `scree doctor`
+
+Print how this call is set up
+
 ### `scree tui`
 
 Open the interactive terminal UI

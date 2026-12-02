@@ -33,6 +33,7 @@ use std::path::{Path, PathBuf};
 
 use belay_core::Role;
 use belay_core::{Caller, Env, Style};
+use belay_core::{Diagnostics, FormatReport, RoleReport};
 use belay_core::{Format, FormatReason, RawText, Reply};
 use cli::{
     Command, CommentCommand, CriteriaCommand, DecisionCommand, DepCommand, ProjectCommand, Root,
@@ -140,6 +141,30 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
             ))
         })?;
         return Ok(Reply::new(status));
+    }
+    if let Some(Command::Doctor) = command {
+        // Diagnostic only: never opens, creates or migrates the database.
+        let path = belay_sqlite::resolve_path(&TOOL, db.as_deref(), env)?;
+        let caller = cli.caller().expect(HUMAN_ROLE);
+        let (format, format_reason) = cli.format();
+        let scope = belay_git::detect(cwd)?.report();
+        return Ok(Reply::new(Diagnostics {
+            role: Some(RoleReport {
+                role: caller.role_label,
+                reason: caller.role_reason,
+            }),
+            format: Some(FormatReport {
+                format,
+                reason: format_reason,
+            }),
+            database: Some(db::DATABASE.report(&path)),
+            scope: Some(scope),
+            server: Some(belay_discovery::report::<web::control::Status>(
+                &path,
+                |s| s.url.clone(),
+            )),
+            ..Diagnostics::default()
+        }));
     }
     if let Some(Command::Web {
         command: None,
@@ -338,7 +363,9 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
             &mut conn, &ctx, &id, force, &commits,
         )?)),
         Command::Link { id, shas } => Ok(Reply::new(lifecycle::link(&mut conn, &ctx, &id, &shas)?)),
-        Command::Tui | Command::Web { .. } => unreachable!("handled before identity resolves"),
+        Command::Tui | Command::Web { .. } | Command::Doctor => {
+            unreachable!("handled before identity resolves")
+        }
         Command::Skill { .. } => unreachable!("handled before the database opens"),
         Command::Sweep { dry_run } => {
             let r = sweep::sweep_command(&mut conn, cwd, project.as_deref(), dry_run)?;

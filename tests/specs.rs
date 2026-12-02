@@ -126,6 +126,7 @@ fn specs_are_pinned_to_their_classification() {
     expected.extend(
         [
             "decision answer: writes dir=true roles=human_only skill=true mcp=false",
+            "doctor: reads dir=true roles=any skill=true mcp=false",
             "export: reads dir=true roles=any skill=true mcp=false",
             "show: reads dir=false roles=any skill=true mcp=false",
             "web status: reads dir=false roles=any skill=true mcp=false",

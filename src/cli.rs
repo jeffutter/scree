@@ -713,6 +713,9 @@ pub enum Command {
         #[arg(long, value_name = "PATH")]
         check: Option<PathBuf>,
     },
+    /// Print how this call is set up
+    #[belay(reads, needs_dir)]
+    Doctor,
     /// Open the interactive terminal UI
     #[belay(local, needs_dir)]
     Tui,
