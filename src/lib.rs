@@ -206,7 +206,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
             }
             Ok(Reply::new(GraphOut {
                 graph: g,
-                unicode: graph::use_unicode(a.ascii, env),
+                unicode: !a.ascii && output::use_unicode(env),
             }))
         }
         Command::Streams(a) => {
@@ -234,7 +234,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
             let s = streams::build(&list, &g, a.agents)?;
             Ok(Reply::new(StreamsOut {
                 streams: s,
-                unicode: graph::use_unicode(a.ascii, env),
+                unicode: !a.ascii && output::use_unicode(env),
             }))
         }
         Command::Next(a) => Ok(Reply::new(lifecycle::next(&mut conn, &ctx, a.into())?)),

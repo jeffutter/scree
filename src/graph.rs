@@ -11,7 +11,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use crate::cli::Status;
 use crate::error::{Error, Result};
 use crate::model::ListResult;
-use belay_core::Env;
 
 /// Fields are declared alphabetically: that is the JSON key order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -223,25 +222,6 @@ pub fn build(list: &ListResult) -> Result<Graph> {
         nodes,
         top_blockers,
     })
-}
-
-/// Unicode unless `ascii` is set, `TERM=dumb`, or the locale (`LC_ALL`, then
-/// `LC_CTYPE`, then `LANG`, first one set) names a non-UTF-8 charset. With no
-/// locale variable set at all, Unicode. `NO_COLOR` does not affect glyphs.
-pub fn use_unicode(ascii: bool, env: &Env) -> bool {
-    if ascii || env.get("TERM") == Some("dumb") {
-        return false;
-    }
-    match ["LC_ALL", "LC_CTYPE", "LANG"]
-        .iter()
-        .find_map(|v| env.get(v))
-    {
-        None => true,
-        Some(l) => {
-            let l = l.to_ascii_lowercase();
-            l.contains("utf-8") || l.contains("utf8")
-        }
-    }
 }
 
 struct Glyphs {
@@ -553,26 +533,5 @@ mod tests {
         let m = render_mermaid(&g);
         assert!(m.contains("say #quot;hi#quot; b"), "{m}");
         assert!(m.contains("    A --> B"), "{m}");
-    }
-
-    #[test]
-    fn glyphs_follow_locale() {
-        let env = |pairs: &[(&str, &str)]| Env {
-            vars: pairs
-                .iter()
-                .map(|(k, v)| (k.to_string(), (*v).into()))
-                .collect(),
-            ..Default::default()
-        };
-        assert!(use_unicode(false, &env(&[])));
-        assert!(use_unicode(false, &env(&[("LANG", "en_US.UTF-8")])));
-        assert!(!use_unicode(false, &env(&[("LANG", "C")])));
-        assert!(!use_unicode(
-            false,
-            &env(&[("LC_ALL", "C"), ("LANG", "en_US.UTF-8")])
-        ));
-        assert!(!use_unicode(true, &env(&[])));
-        assert!(!use_unicode(false, &env(&[("TERM", "dumb")])));
-        assert!(use_unicode(false, &env(&[("NO_COLOR", "1")])));
     }
 }

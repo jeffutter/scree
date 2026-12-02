@@ -1,6 +1,6 @@
 use std::fmt::Write;
 
-use belay_core::{Render, Report, Status as Exit, Style, Warning};
+use belay_core::{Env, Render, Report, Status as Exit, Style, Warning};
 
 use crate::cli::Status;
 use crate::graph::{self, Graph};
@@ -455,6 +455,32 @@ pub fn render_text_decided(q: &DecidedResult) -> String {
     out.trim_end_matches('\n').to_string()
 }
 
+/// Whether this terminal takes Unicode glyphs.
+///
+/// Locale: the first non-empty of `LC_ALL`, `LC_CTYPE`, `LANG`; if it names
+/// UTF-8 (`utf-8` or `utf8`, case-insensitive) then Unicode; if it names anything
+/// else then ASCII; if none is set then Unicode (a modern default).
+///
+/// TERM: ASCII when `TERM` is `linux` or `dumb`. The Linux console has no
+/// Unicode font by default, so box drawing there is mojibake.
+///
+/// `NO_COLOR` does not affect glyphs.
+pub fn use_unicode(env: &Env) -> bool {
+    if matches!(env.get("TERM"), Some("linux") | Some("dumb")) {
+        return false;
+    }
+    match ["LC_ALL", "LC_CTYPE", "LANG"]
+        .iter()
+        .find_map(|v| env.get(v))
+    {
+        None => true,
+        Some(l) => {
+            let l = l.to_ascii_lowercase();
+            l.contains("utf-8") || l.contains("utf8")
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -529,5 +555,51 @@ mod tests {
     #[test]
     fn text_empty_list() {
         assert_eq!(render_text_list(&ListResult { tickets: vec![] }, false), "");
+    }
+
+    /// Helper: build an `Env` with only the given variables set.
+    /// `Env::get` treats empty values as unset.
+    fn env(pairs: &[(&str, &str)]) -> Env {
+        Env {
+            vars: pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), (*v).into()))
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn use_unicode_table() {
+        let cases: &[(&[(&str, &str)], bool)] = &[
+            // No locale set → Unicode (modern default)
+            (&[], true),
+            // UTF-8 locales → Unicode
+            (&[("LANG", "en_US.UTF-8")], true),
+            (&[("LC_ALL", "C.utf8")], true),
+            (&[("LC_CTYPE", "en_US.utf-8")], true),
+            // Non-UTF-8 locale → ASCII
+            (&[("LANG", "C")], false),
+            (&[("LC_ALL", "C")], false),
+            (&[("LC_CTYPE", "POSIX")], false),
+            // Precedence: LC_ALL beats LANG
+            (&[("LC_ALL", "C"), ("LANG", "en_US.UTF-8")], false),
+            // Precedence: LC_CTYPE beats LANG
+            (&[("LC_CTYPE", "C"), ("LANG", "en_US.UTF-8")], false),
+            // Empty LANG falls through (Env::get treats empty as unset)
+            (&[("LANG", "")], true),
+            (&[("LANG", ""), ("LC_CTYPE", "C")], false),
+            // TERM overrides everything
+            (&[("TERM", "dumb")], false),
+            (&[("TERM", "linux")], false),
+            (&[("TERM", "xterm"), ("LANG", "en_US.UTF-8")], true),
+            (&[("TERM", "linux"), ("LANG", "en_US.UTF-8")], false),
+            // NO_COLOR does not affect glyphs
+            (&[("NO_COLOR", "1")], true),
+        ];
+        for (vars, expected) in cases {
+            let got = use_unicode(&env(vars));
+            assert_eq!(got, *expected, "vars={vars:?} expected unicode={expected}");
+        }
     }
 }

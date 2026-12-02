@@ -1,5 +1,5 @@
-//! Colors, icons and borders. Colour arrives from the caller's `Style`; every
-//! decision about non-Unicode terminals lives here so widgets never branch on
+//! Colors, icons and borders. Colour arrives from the caller's `Style`; glyph
+//! capability comes from [`crate::output::use_unicode`] so widgets never branch on
 //! the environment.
 
 use ratatui::style::{Color, Modifier, Style};
@@ -28,19 +28,12 @@ impl Theme {
         Theme { color, unicode }
     }
 
-    /// Color comes from the caller's `TextStyle`; Unicode is off when the first
-    /// non-empty of LC_ALL, LC_CTYPE, LANG does not name UTF-8, or when TERM is
-    /// `linux` or `dumb`.
+    /// Color comes from the caller's `TextStyle`; Unicode is decided by
+    /// [`crate::output::use_unicode`].
     pub fn from_style_and_env(style: &TextStyle, env: &Env) -> Self {
-        let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
-            .iter()
-            .find_map(|k| env.get(k))
-            .map(str::to_ascii_lowercase);
-        let utf8 = locale.is_some_and(|l| l.contains("utf-8") || l.contains("utf8"));
-        let term_ok = !matches!(env.get("TERM"), Some("linux" | "dumb"));
         Theme {
             color: style.color,
-            unicode: utf8 && term_ok,
+            unicode: crate::output::use_unicode(env),
         }
     }
 
@@ -186,15 +179,79 @@ mod tests {
     }
 
     #[test]
-    fn from_style_and_env_detects_unicode() {
-        let u =
-            |vars| Theme::from_style_and_env(&TextStyle { color: false }, &env(vars, true)).unicode;
-        assert!(u(&[("LANG", "en_US.UTF-8")]));
-        assert!(u(&[("LC_ALL", "C.utf8"), ("LANG", "C")]));
-        assert!(!u(&[("LANG", "C")]));
-        assert!(!u(&[("LC_ALL", "C"), ("LANG", "en_US.UTF-8")]));
-        assert!(!u(&[]));
-        assert!(!u(&[("LANG", "en_US.UTF-8"), ("TERM", "linux")]));
-        assert!(!u(&[("LANG", "en_US.UTF-8"), ("TERM", "dumb")]));
+    fn theme_and_graph_agree_on_glyphs() {
+        use crate::graph;
+        use crate::model::{Blocker, ListResult, Ticket};
+
+        fn ticket(id: &str, blocked_by: &[(&str, &str)]) -> Ticket {
+            Ticket {
+                archived_at: None,
+                available: false,
+                blocked: !blocked_by.is_empty(),
+                blocking_decisions: vec![],
+                blocked_by: blocked_by
+                    .iter()
+                    .map(|(b, s)| Blocker {
+                        id: b.to_string(),
+                        status: s.to_string(),
+                        title: String::new(),
+                        worktree: None,
+                    })
+                    .collect(),
+                claim_touched_at: None,
+                claimed_by: None,
+                created_at: String::new(),
+                criteria: Default::default(),
+                done_at: None,
+                for_who: "agent".into(),
+                id: id.into(),
+                parent: None,
+                project: Default::default(),
+                status: "ready".into(),
+                subtasks: vec![],
+                title: id.into(),
+                updated_at: String::new(),
+                worktree: None,
+            }
+        }
+
+        // A two-ticket graph where B is blocked by A, so render_text draws a branch.
+        let list = ListResult {
+            tickets: vec![ticket("B", &[("A", "ready")]), ticket("A", &[])],
+        };
+        let g = graph::build(&list).unwrap();
+
+        for vars in &[
+            vec![("LANG", "en_US.UTF-8")],
+            vec![("LANG", "C")],
+            vec![("TERM", "linux"), ("LANG", "en_US.UTF-8")],
+            vec![],
+        ] {
+            let e = env(vars, true);
+            let style = TextStyle { color: false };
+            let theme_unicode = Theme::from_style_and_env(&style, &e).unicode;
+            assert_eq!(
+                theme_unicode,
+                crate::output::use_unicode(&e),
+                "theme and output disagree for {vars:?}"
+            );
+            let rendered = graph::render_text(&g, theme_unicode, false);
+            if theme_unicode {
+                assert!(
+                    rendered.contains("\u{2514}\u{2500}"),
+                    "expected \u{2514}\u{2500} for {vars:?}: {rendered}"
+                );
+                assert!(!rendered.contains("`--"), "unexpected ASCII for {vars:?}");
+            } else {
+                assert!(
+                    rendered.contains("`--"),
+                    "expected `-- for {vars:?}: {rendered}"
+                );
+                assert!(
+                    !rendered.contains("\u{2514}\u{2500}"),
+                    "unexpected Unicode for {vars:?}"
+                );
+            }
+        }
     }
 }

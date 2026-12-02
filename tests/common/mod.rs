@@ -22,6 +22,9 @@ use serde_json::Value;
 /// - `CLAUDECODE`, `AI_AGENT`, `CLAUDE_CODE_SESSION_ID`: role and session,
 ///   src/identity.rs.
 /// - `NO_COLOR`: colour choice, src/output.rs.
+/// - `TERM`, `LANG`, `LC_ALL`, `LC_CTYPE`: glyph (Unicode) choice,
+///   src/output.rs::use_unicode. Without scrubbing these a child inherits the
+///   host's locale and terminal type, making glyph output host-dependent.
 /// - `XDG_DATA_HOME`: database fallback, src/db.rs. A test that wants it sets
 ///   it itself after the scrub, as tests/cli.rs does.
 pub const SCRUB_NAMES: &[&str] = &[
@@ -32,6 +35,10 @@ pub const SCRUB_NAMES: &[&str] = &[
     "NO_COLOR",
     "CLAUDE_CODE_SESSION_ID",
     "XDG_DATA_HOME",
+    "TERM",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
 ];
 
 /// Prefixes swept over the parent's variables. src/cli.rs binds five options
@@ -340,6 +347,10 @@ pub fn assert_spawn_is_scrubbed() {
         "NO_COLOR",
         "CLAUDE_CODE_SESSION_ID",
         "XDG_DATA_HOME",
+        "TERM",
+        "LANG",
+        "LC_ALL",
+        "LC_CTYPE",
     ];
     const PREFIXES: &[&str] = &["SCREE_", "GIT_"];
     assert_eq!(SCRUB_NAMES, NAMES, "the fixed scrub list changed");

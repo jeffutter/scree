@@ -86,3 +86,25 @@ fn diamond_prints_the_shared_blocker_once_in_full() {
     );
     assert!(out.contains("top blockers: LOCAL-1 (blocks 3)"), "{out}");
 }
+
+#[test]
+fn term_linux_refuses_unicode() {
+    let e = Env::with_flags(FLAGS);
+    e.stdout(&["add", "A", "--status", "ready"]);
+    e.stdout(&["add", "B", "--status", "ready", "--blocked-by", "LOCAL-1"]);
+    // TERM=linux must produce ASCII glyphs even with a UTF-8 locale.
+    let out = String::from_utf8(
+        e.run_env_at(
+            e.path(),
+            &[("TERM", "linux"), ("LANG", "en_US.UTF-8")],
+            &["graph", "--text"],
+        )
+        .stdout,
+    )
+    .unwrap();
+    assert!(out.contains("`--"), "expected ASCII last branch: {out}");
+    assert!(
+        !out.contains('\u{2514}'),
+        "unexpected Unicode in TERM=linux: {out}"
+    );
+}
