@@ -22,7 +22,7 @@ use ratatui::crossterm::event;
 use rusqlite::Connection;
 
 use crate::error::{Error, Result};
-use belay_core::{Caller, Env, Style};
+use belay_core::{Caller, Category, Env, Style};
 use state::{Effect, Event, State, update};
 
 /// Refuse before anything touches the terminal or the database.
@@ -39,7 +39,8 @@ pub fn check_tty(env: &Env) -> Result<()> {
 /// A terminal or watcher failure is not a database failure: report it as a
 /// plain failure (exit 1), not through `Error::Io`, which means storage.
 fn terminal_err(e: std::io::Error) -> Error {
-    Error::Other(format!("terminal error: {e}"))
+    // Failure: a broken terminal is not a storage problem.
+    Error::caused(Category::Failure, "terminal error", e)
 }
 
 #[allow(clippy::too_many_arguments)]

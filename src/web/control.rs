@@ -53,6 +53,8 @@ impl Status {
 pub(crate) fn acquire(db: &Path) -> Result<Claim> {
     Claim::acquire(db).map_err(|e| match e {
         belay_discovery::Error::AlreadyServing { db, holder } => {
+            // Failure: reads the db path and holder url from AlreadyServing's
+            // fields (belay's own text omits the url); nothing repeats a source.
             let at = holder
                 .and_then(|h| h.app.get("url").and_then(|u| u.as_str().map(str::to_owned)))
                 .map(|url| format!(" at {url}"))

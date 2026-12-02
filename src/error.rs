@@ -2,7 +2,9 @@ use belay_core::{Categorize, Category};
 
 /// Every failure Scree reports. `Categorize` maps each variant to a belay
 /// category, which fixes the error code and the exit status. A variant's own
-/// text must not repeat its source: belay appends the cause chain.
+/// text must not repeat its source: belay appends the cause chain. When you
+/// wrap another error, keep it as the source with [`Error::caused`], never
+/// interpolated into the text.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     /// The command line or a request is malformed.
@@ -44,6 +46,15 @@ pub enum Error {
     Storage(String),
     #[error("{0}")]
     Other(String),
+    /// Wraps another error with context text and an explicit category, keeping
+    /// the cause in the source chain instead of interpolating it.
+    #[error("{message}")]
+    Caused {
+        message: String,
+        category: Category,
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
     /// A long text argument could not be read from the command line, a file
     /// or stdin (belay-cli); the text names the argument.
     #[error(transparent)]
@@ -51,6 +62,20 @@ pub enum Error {
 }
 
 impl Error {
+    /// Wrap `source` with a context message and an explicit category, keeping
+    /// the cause in the source chain so belay renders "message: cause".
+    pub fn caused<E: std::error::Error + Send + Sync + 'static>(
+        category: Category,
+        message: impl Into<String>,
+        source: E,
+    ) -> Self {
+        Error::Caused {
+            message: message.into(),
+            category,
+            source: Box::new(source),
+        }
+    }
+
     /// The message with its cause chain ("I/O error: disk full"), for places
     /// that do not render through belay's `ErrorBody` (the TUI status line,
     /// the web log). `Display` alone omits the cause of `Db` and `Io`.
@@ -71,6 +96,7 @@ impl Categorize for Error {
     fn category(&self) -> Category {
         match self {
             Error::Other(_) => Category::Failure,
+            Error::Caused { category, .. } => *category,
             Error::Text(e) => e.category(),
             Error::Usage(_) => Category::Usage,
             Error::NotFound(_) => Category::NotFound,
@@ -112,6 +138,18 @@ mod tests {
             (Error::Io(std::io::Error::other("x")), Category::Storage),
             (Error::Storage("x".into()), Category::Storage),
             (
+                Error::caused(Category::Failure, "ctx", std::io::Error::other("x")),
+                Category::Failure,
+            ),
+            (
+                Error::caused(Category::Storage, "ctx", std::io::Error::other("x")),
+                Category::Storage,
+            ),
+            (
+                Error::caused(Category::Usage, "ctx", std::io::Error::other("x")),
+                Category::Usage,
+            ),
+            (
                 Error::Database(belay_sqlite::Error::SchemaTooNew {
                     found: 9,
                     supported: 1,
@@ -140,5 +178,11 @@ mod tests {
             db.detail()
         );
         assert!(db.detail().contains("malformed"), "{}", db.detail());
+        let caused = Error::caused(
+            Category::Failure,
+            "context msg",
+            std::io::Error::other("root cause"),
+        );
+        assert_eq!(caused.detail(), "context msg: root cause");
     }
 }

@@ -15,6 +15,7 @@ use tokio::sync::{Mutex, watch};
 
 use super::AppState;
 use crate::error::{Error, Result};
+use belay_core::Category;
 
 /// Open live streams the server accepts; one more is refused with 503.
 pub const MAX_STREAMS: usize = 32;
@@ -113,7 +114,15 @@ pub async fn blocking<T: Send + 'static>(
 ) -> Result<T> {
     match tokio::time::timeout(HANDLER_TIMEOUT, tokio::task::spawn_blocking(f)).await {
         Ok(Ok(r)) => r,
-        Ok(Err(e)) => Err(Error::Other(e.to_string())),
+        Ok(Err(e)) => {
+            // Failure: a task that died panicking is our bug, not the
+            // caller's input and not storage.
+            Err(Error::caused(
+                Category::Failure,
+                "background request work failed",
+                e,
+            ))
+        }
         Err(_) => Err(Error::Other(format!(
             "no answer in {} seconds",
             HANDLER_TIMEOUT.as_secs()

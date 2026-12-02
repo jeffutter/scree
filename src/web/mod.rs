@@ -28,7 +28,7 @@ use axum::routing::{get, post};
 use tokio::sync::watch;
 
 use crate::error::{Error, Result};
-use belay_core::Caller;
+use belay_core::{Caller, Category};
 use state::Live;
 
 /// How long a signal waits for open requests before exiting anyway.
@@ -61,9 +61,11 @@ async fn serve(state: AppState, cfg: config::Config) -> Result<()> {
     // Held until this returns: it makes this the database's only server.
     let claim = control::acquire(&state.db)?;
     let addr = cfg.addr;
-    let listener = tokio::net::TcpListener::bind(addr)
-        .await
-        .map_err(|e| Error::Other(format!("cannot listen on {addr}: {e}")))?;
+    let listener = tokio::net::TcpListener::bind(addr).await.map_err(|e| {
+        // Storage: a socket that cannot be bound is the same class of
+        // failure as the discovery socket (exit 8).
+        Error::caused(Category::Storage, format!("cannot listen on {addr}"), e)
+    })?;
     let local = listener.local_addr()?;
     let rule = Arc::new(config::host_rule(local.ip(), local.port()));
     // The watcher thread publishes "the database changed" to every stream. It

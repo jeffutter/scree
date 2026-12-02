@@ -22,7 +22,7 @@ use crate::ticket::{
     ScopeFilter, display_id, filter_project, resolve, scope_project, time_bound, touch,
 };
 use belay_core::Role;
-use belay_core::{Caller, Env};
+use belay_core::{Caller, Category, Env};
 use belay_git::Scope;
 use uuid::Uuid;
 
@@ -265,7 +265,10 @@ pub fn add(
                 .clone(),
         ),
     };
-    let options_json = serde_json::to_string(options).map_err(|e| Error::Other(e.to_string()))?;
+    let options_json = serde_json::to_string(options).map_err(|e| {
+        // Failure: our own struct failing to serialize is a bug.
+        Error::caused(Category::Failure, "cannot encode the decision options", e)
+    })?;
     db::write(conn, |tx| {
         let row = resolve(tx, ticket)?;
         let project_id = ticket_project(tx, row)?;

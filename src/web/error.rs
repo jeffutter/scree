@@ -81,7 +81,7 @@ impl WebError {
         let (message, detail) = if status(&err).is_server_error() {
             (GENERIC.to_string(), Some(err.detail()))
         } else {
-            (err.to_string(), None)
+            (err.detail(), None)
         };
         WebError {
             category,
@@ -197,5 +197,23 @@ mod tests {
         let logged = slot.unwrap();
         assert_eq!(logged.kind, "busy");
         assert!(logged.detail.as_deref().unwrap().contains("secret.db"));
+    }
+
+    #[test]
+    fn a_4xx_body_carries_the_cause_via_detail() {
+        use belay_core::Category;
+        let inner = std::io::Error::other("address already in use");
+        let err = Error::caused(Category::Usage, "bad query string", inner);
+        // A 4xx path uses detail(), so the message includes both context and cause.
+        assert_eq!(err.detail(), "bad query string: address already in use");
+        assert!(!status(&err).is_server_error());
+        // The rendered fragment carries both parts.
+        let w = WebError::new(err, "scope");
+        assert!(w.message.contains("bad query string"), "{}", w.message);
+        assert!(
+            w.message.contains("address already in use"),
+            "{}",
+            w.message
+        );
     }
 }

@@ -24,6 +24,7 @@ While it serves, the server answers on a unix socket at `<database path>.sock` (
 - SIGINT and SIGTERM remove the socket. A killed server leaves it behind; `status` still reports no server and the next start replaces it. The lock file stays.
 - A database path too long for a unix socket (about 100 bytes), or on a filesystem without sockets, makes `scree web` fail at startup with exit 8 (storage); `status` for such a database reports no server.
 - A wildcard bind is reported as the loopback address of the same family.
+- A TCP address that cannot be bound (e.g. the port is taken) fails at startup with exit 8 (storage) and names the address in stderr.
 
 ## Run at login
 

@@ -26,6 +26,7 @@ use crate::error::{Error, Result};
 use crate::model::ScopeOverview;
 use crate::project;
 use crate::ticket::ScopeFilter;
+use belay_core::Category;
 
 pub const ALL: &str = "@all";
 pub const ROOT: &str = "@root";
@@ -142,8 +143,11 @@ impl FromRequestParts<AppState> for Scoped {
         state: &AppState,
     ) -> std::result::Result<Self, WebError> {
         let reject = |e| WebError::new(e, "scope");
-        let Query(pairs) = Query::<Vec<(String, String)>>::try_from_uri(&parts.uri)
-            .map_err(|e| reject(Error::Usage(e.to_string())))?;
+        let Query(pairs) =
+            Query::<Vec<(String, String)>>::try_from_uri(&parts.uri).map_err(|e| {
+                // Usage: a malformed query string is the caller's input.
+                reject(Error::caused(Category::Usage, "bad query string", e))
+            })?;
         let filter = filter_from_pairs(&pairs).map_err(reject)?;
         let db = state.db.clone();
         blocking(move || resolve(&crate::db::open(&db)?, filter))

@@ -23,7 +23,7 @@ use crate::export::{Decision, ExportFile, FORMAT_VERSION, Ticket};
 use crate::project;
 use crate::scope::{self, path_str};
 use crate::ticket::{self, NOW};
-use belay_core::Caller;
+use belay_core::{Caller, Category};
 use belay_git::Scope;
 
 /// Maximum size of an import file (or stdin payload). The whole file is parsed
@@ -58,16 +58,20 @@ pub fn load(source: belay_cli::Source, cwd: &Path) -> Result<Content> {
             let path = cwd.join(&p);
             let name = path.display().to_string();
             // Check size before reading to avoid loading a huge file into memory.
-            let meta = std::fs::metadata(&path)
-                .map_err(|e| Error::Usage(format!("cannot import {name}: {e}")))?;
+            let meta = std::fs::metadata(&path).map_err(|e| {
+                // Usage: docs/cli.md documents an unreadable file as exit 2.
+                Error::caused(Category::Usage, format!("cannot import {name}"), e)
+            })?;
             if meta.len() > LIMIT {
                 return Err(Error::Invalid(format!(
                     "cannot import {name}: it is over the {} MiB limit",
                     LIMIT / belay_cli::MIB
                 )));
             }
-            let bytes = std::fs::read(&path)
-                .map_err(|e| Error::Usage(format!("cannot import {name}: {e}")))?;
+            let bytes = std::fs::read(&path).map_err(|e| {
+                // Usage: same contract as metadata above.
+                Error::caused(Category::Usage, format!("cannot import {name}"), e)
+            })?;
             let text = String::from_utf8(bytes).map_err(|_| {
                 Error::Invalid(format!("cannot import {name}: it is not valid UTF-8"))
             })?;
@@ -193,14 +197,20 @@ pub fn parse(text: &str, name: &str) -> Result<ExportFile> {
     struct Version {
         format_version: u32,
     }
-    let version: Version = serde_json::from_str(text).map_err(|e| bad(e.to_string()))?;
+    let version: Version = serde_json::from_str(text).map_err(|e| {
+        // Usage: bad JSON is exit 2 per docs/cli.md.
+        Error::caused(Category::Usage, format!("cannot import {name}"), e)
+    })?;
     if version.format_version != FORMAT_VERSION {
         return Err(bad(format!(
             "it has format version {}, and this scree reads version {FORMAT_VERSION}",
             version.format_version
         )));
     }
-    let file: ExportFile = serde_json::from_str(text).map_err(|e| bad(e.to_string()))?;
+    let file: ExportFile = serde_json::from_str(text).map_err(|e| {
+        // Usage: bad JSON is exit 2 per docs/cli.md.
+        Error::caused(Category::Usage, format!("cannot import {name}"), e)
+    })?;
     validate(&file).map_err(bad)?;
     Ok(file)
 }
@@ -684,7 +694,10 @@ impl<'a> Import<'a> {
     fn create_decision(&mut self, d: &Decision) -> Result<i64> {
         let project = self.project()?;
         let number = decision::next_number(self.tx, project)?;
-        let options = serde_json::to_string(&d.options).map_err(|e| Error::Other(e.to_string()))?;
+        let options = serde_json::to_string(&d.options).map_err(|e| {
+            // Failure: our own struct failing to serialize is a bug.
+            Error::caused(Category::Failure, "cannot encode the decision options", e)
+        })?;
         self.tx.execute(
             "INSERT INTO decisions (project_id, number, question, options, recommendation,
                 status, answer, rationale, decided_by, decided_at, created_at, uuid)

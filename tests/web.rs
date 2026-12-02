@@ -324,6 +324,7 @@ fn port_clash_names_the_port() {
     let port = taken.local_addr().unwrap().port().to_string();
     let out = e.run(&["web", "--port", &port]);
     assert!(!out.status.success());
+    assert_eq!(out.status.code(), Some(8), "storage category");
     assert!(String::from_utf8_lossy(&out.stderr).contains(&port));
 }
 

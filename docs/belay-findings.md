@@ -64,6 +64,7 @@ later tickets: `/tmp/claude-1000/-home-jeffutter-src-scree/4a86d505-a1d1-4156-ba
 - `ErrorBody::new` appends the source chain, so `Error::Db` and `Error::Io` now carry a fixed text ("database error", "I/O error") and the cause follows; messages read "database error: <rusqlite text>".
 - `Cli::finish` needs a `Render` type for the success side even when a command only failed (unreadable cwd, a failing old command). `src/main.rs` uses an uninhabited `Nothing` type until commands have real results. Suggested fix: a `Cli::fail(&E) -> ExitCode` method.
 - Accepted (SCR-77): `Error::Db` is gone. A bare `rusqlite::Error` converts into `Error::Database(belay_sqlite::Error)`, whose own `From<rusqlite::Error>` picks `Busy` or `Sqlite`; scree no longer repeats the busy/locked check. The message still reads "database error: <cause>".
+- SCR-90: scree keeps wrapped causes in the source chain via `Error::caused(category, message, source)` instead of interpolating them into the message string. The interpolation workaround is gone; belay's `ErrorBody` renders "message: cause" from the chain.
 
 ## Results as Report and Render (SCR-60)
 
