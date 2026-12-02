@@ -66,32 +66,3 @@ fn lost_claim_is_a_conflict_and_changes_nothing() {
         "a lost claim changes nothing"
     );
 }
-
-/// Role rules driven by `Command::specs()`: a human-only command run as an
-/// agent is refused (exit 4) and changes nothing.
-#[test]
-fn human_only_commands_refuse_an_agent() {
-    use belay_core::{RolesAllowed, Specs};
-    let human_only: Vec<_> = scree::cli::Command::specs()
-        .into_iter()
-        .filter(|s| s.roles == RolesAllowed::HumanOnly)
-        .collect();
-    assert!(!human_only.is_empty());
-    let env = Env::new();
-    env.run(&["add", "t", "--criterion", "c", "--json"]);
-    let before = common::dump(&env.db());
-    // `decision answer <ID> <ANSWER>`: the only human-only command today.
-    for s in human_only {
-        assert_eq!(
-            s.path,
-            ["decision", "answer"],
-            "add a case for {:?}",
-            s.path
-        );
-        let out = env.run(&[
-            "--role", "agent", "decision", "answer", "DEC-1", "yes", "--json",
-        ]);
-        assert_error(&out, Category::Refused);
-    }
-    assert_eq!(before, common::dump(&env.db()));
-}

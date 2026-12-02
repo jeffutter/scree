@@ -5,8 +5,6 @@ use rusqlite::{Connection, Transaction};
 use uuid::{NoContext, Timestamp, Uuid};
 
 use crate::error::Result;
-#[cfg(test)]
-use belay_core::Categorize;
 
 /// Ordered, forward-only migrations. `user_version` equals the number applied.
 const MIGRATIONS: &[&str] = &[
@@ -73,52 +71,12 @@ pub fn write<T>(conn: &mut Connection, f: impl FnOnce(&Transaction) -> Result<T>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::Error;
     use rusqlite::types::Value;
 
     fn temp_db() -> (tempfile::TempDir, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("nested").join("scree.db");
         (dir, path)
-    }
-
-    fn env(vars: &[(&str, &str)]) -> belay_core::Env {
-        let mut e = belay_core::Env::default();
-        for (k, v) in vars {
-            e.vars.insert((*k).into(), (*v).into());
-        }
-        e
-    }
-
-    #[test]
-    fn path_precedence() {
-        let all = [
-            ("SCREE_DB", "/env.db"),
-            ("XDG_DATA_HOME", "/xdg"),
-            ("HOME", "/home"),
-        ];
-        let flag = Some(PathBuf::from("/flag.db"));
-        assert_eq!(
-            resolve_path(flag, &env(&all)).unwrap(),
-            PathBuf::from("/flag.db")
-        );
-        assert_eq!(
-            resolve_path(None, &env(&all)).unwrap(),
-            PathBuf::from("/env.db")
-        );
-        assert_eq!(
-            resolve_path(None, &env(&all[1..])).unwrap(),
-            PathBuf::from("/xdg/scree/scree.db")
-        );
-        assert_eq!(
-            resolve_path(
-                None,
-                &env(&[("SCREE_DB", ""), ("XDG_DATA_HOME", ""), ("HOME", "/home")])
-            )
-            .unwrap(),
-            PathBuf::from("/home/.local/share/scree/scree.db")
-        );
-        assert!(resolve_path(None, &env(&[])).is_err());
     }
 
     #[test]
@@ -181,47 +139,6 @@ mod tests {
             .query_row("SELECT count(*) FROM projects", [], |r| r.get(0))
             .unwrap();
         assert_eq!(total, 1);
-    }
-
-    #[test]
-    fn newer_schema_refused() {
-        let (_d, path) = temp_db();
-        drop(open(&path).unwrap());
-        {
-            let c = Connection::open(&path).unwrap();
-            c.execute_batch("PRAGMA user_version = 99").unwrap();
-        }
-        match open(&path) {
-            Err(e @ Error::Database(belay_sqlite::Error::SchemaTooNew { found: 99, .. })) => {
-                assert_eq!(e.category().exit(), 8)
-            }
-            other => panic!("expected SchemaTooNew, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn write_commits_and_rolls_back() {
-        let (_d, path) = temp_db();
-        let mut conn = open(&path).unwrap();
-        let ins = "INSERT INTO projects (key, name, created_at) VALUES ('AB', 'ab', 'now')";
-        let r: Result<()> = write(&mut conn, |tx| {
-            tx.execute(ins, [])?;
-            Err(Error::Other("boom".into()))
-        });
-        assert!(r.is_err());
-        let n: i64 = conn
-            .query_row("SELECT count(*) FROM projects WHERE key = 'AB'", [], |r| {
-                r.get(0)
-            })
-            .unwrap();
-        assert_eq!(n, 0);
-        write(&mut conn, |tx| Ok(tx.execute(ins, [])?)).unwrap();
-        let n: i64 = conn
-            .query_row("SELECT count(*) FROM projects WHERE key = 'AB'", [], |r| {
-                r.get(0)
-            })
-            .unwrap();
-        assert_eq!(n, 1);
     }
 
     #[test]

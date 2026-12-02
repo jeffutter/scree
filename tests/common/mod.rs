@@ -278,23 +278,6 @@ impl Env {
         )
     }
 
-    /// Run with `var` set to the empty string *after* the scrub: the way to
-    /// show an empty value reads as unset. `SCREE_DB` is special, because with
-    /// it empty and no `--db` scree falls back to `XDG_DATA_HOME` (src/db.rs),
-    /// which this points at the environment's directory.
-    pub fn run_empty(&self, var: &str, args: &[&str]) -> Output {
-        let mut cmd = if var == "SCREE_DB" {
-            let mut c = scree_command();
-            c.current_dir(&self.path)
-                .env("XDG_DATA_HOME", &self.path)
-                .args(self.flags);
-            c
-        } else {
-            self.base(&self.path)
-        };
-        cmd.env(var, "").args(args).output().unwrap()
-    }
-
     /// Run expecting success; stdout as text, unparsed. A byte-exact assertion
     /// needs the original key order, which parsing into a Value would drop.
     pub fn stdout(&self, args: &[&str]) -> String {

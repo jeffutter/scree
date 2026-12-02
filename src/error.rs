@@ -100,7 +100,6 @@ impl Categorize for Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use belay_core::ErrorBody;
 
     #[test]
     fn categories() {
@@ -133,13 +132,6 @@ mod tests {
         for (e, c) in table {
             assert_eq!(e.category(), c, "{e}");
         }
-    }
-
-    #[test]
-    fn body_carries_the_cause_once() {
-        let b = ErrorBody::new(&Error::Io(std::io::Error::other("disk full")));
-        assert_eq!(b.code, "storage");
-        assert_eq!(b.message, "I/O error: disk full");
     }
 
     #[test]

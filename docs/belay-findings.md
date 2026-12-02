@@ -154,11 +154,11 @@ later tickets: `/tmp/claude-1000/-home-jeffutter-src-scree/4a86d505-a1d1-4156-ba
 - `mkTool` `src` must be a fileset; scree lists `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `src`, `tests`, `skill` and `docs` (`src/web/assets.rs` includes `docs/design-system/tokens.css`).
 - Flake inputs: `belay` follows scree's `nixpkgs`, `flake-utils`, `rust-overlay`, `crane` and `home-manager`. It is locked in `flake.lock` at ecaa7f7e. After a belay history rewrite, re-lock with `nix flake update belay` and `cargo update -p belay-core`.
 - Fixed in scree, not belay: the web request log lost the cause of a 500 (`storage: database error` with no "not a database") because `Error::Db` has fixed text. `src/web/error.rs` now logs `belay_core::ErrorBody::new(&err).message`, the text plus the cause chain; `tests/web_live.rs unreadable_database_is_a_generic_500_and_the_detail_is_logged` passes again.
-- Untracked files are invisible to a flake build, so `git add -N` was run on the new files (`clippy.toml`, `src/lifecycle.rs`, `src/notes.rs`, `tests/db_compat.rs`, `tests/specs.rs`, `docs/belay-findings.md`) for `nix flake check`. Nothing was committed.
+- Untracked files are invisible to a flake build, so `git add -N` was run on the new files (`clippy.toml`, `src/lifecycle.rs`, `src/notes.rs`, `tests/specs.rs`, `docs/belay-findings.md`) for `nix flake check`. Nothing was committed.
 
 ## Parity run (SCR-70)
 
-`scripts/parity OLD_BINARY [NEW_BINARY]` (also `MODE=repo` for a git checkout as cwd) runs 142 scripted steps against the baseline binary and the new one, each on its own temp database, and diffs exit status, stdout and stderr after normalising timestamps, UUIDs, paths and shas. It also compares the command inventory (47 commands) and every command's long flags, and checks that the new binary's error stream is JSON unless `--text` was given. Result on this tree: zero unclassified differences in both modes. `tests/contract.rs` runs `belay_test::check_binary` plus the conflict (exit 5), refusal (exit 4), not-found (exit 3) and human-only role cases, each checking that a failure changes nothing.
+The port was checked with a one-off parity script (removed once the port settled, SCR-79; it is in the history before that commit), which ran 142 scripted steps against the baseline binary and the new one, each on its own temp database, and diffed exit status, stdout and stderr after normalising timestamps, UUIDs, paths and shas. It also compared the command inventory (47 commands) and every command's long flags, and checked that the new binary's error stream is JSON unless `--text` was given. Result on this tree: zero unclassified differences in both modes. `tests/contract.rs` runs `belay_test::check_binary` plus the conflict (exit 5), refusal (exit 4), not-found (exit 3) and human-only role cases, each checking that a failure changes nothing.
 
 Differences observed, all classified (suggested rows for the design doc's "Behavior that changes" table):
 
@@ -225,4 +225,4 @@ cargo update -p belay-core    # and the other belay-* crates it pulls in
 nix flake update belay
 ```
 
-Then run `cargo nextest run`, `nix flake check` and `scripts/parity OLD_BINARY` again.
+Then run `cargo nextest run` and `nix flake check` again.

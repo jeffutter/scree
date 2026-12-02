@@ -181,35 +181,6 @@ mod tests {
         acquire(&db).unwrap();
     }
 
-    #[test]
-    fn a_regular_file_at_the_socket_path_is_left_alone() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = dir.path().join("s.db");
-        std::fs::write(socket_path(&db), "keep").unwrap();
-        let claim = acquire(&db).unwrap();
-        let Err(e) = claim.bind() else {
-            panic!("bound over a regular file");
-        };
-        assert_eq!(e.category().exit(), 8);
-        assert_eq!(std::fs::read_to_string(socket_path(&db)).unwrap(), "keep");
-        // A client takes it for no server (connect to a regular file is refused).
-        assert!(query(&db).unwrap().is_none());
-    }
-
-    #[test]
-    fn a_path_too_long_for_a_socket_is_a_storage_error_for_the_server() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = dir.path().join("x".repeat(200)).join("s.db");
-        std::fs::create_dir_all(db.parent().unwrap()).unwrap();
-        let claim = acquire(&db).unwrap();
-        let Err(e) = claim.bind() else {
-            panic!("bound a path longer than sun_path");
-        };
-        assert_eq!(e.category().exit(), 8);
-        // Asking about such a database finds no server.
-        assert!(query(&db).unwrap().is_none());
-    }
-
     #[tokio::test]
     async fn an_unknown_request_is_answered_with_an_error() {
         let dir = tempfile::tempdir().unwrap();

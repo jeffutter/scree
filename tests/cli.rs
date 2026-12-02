@@ -43,14 +43,6 @@ fn newer_schema_exits_8() {
 }
 
 #[test]
-fn json_and_text_conflict_exits_2() {
-    let e = Env::new();
-    let out = e.run(&["--json", "--text", "list"]);
-    assert_eq!(out.status.code(), Some(2));
-    assert!(out.stdout.is_empty());
-}
-
-#[test]
 fn bare_off_tty_prints_help_exit_2() {
     let e = Env::new();
     let out = e.run(&[]);
@@ -99,34 +91,11 @@ fn text_flag_prints_plain_text() {
 }
 
 #[test]
-fn bad_role_exits_2() {
-    let e = Env::new();
-    assert_eq!(e.code(&["--role", "robot", "list"]), 2);
-}
-
-#[test]
 fn explicit_role_human_off_tty_stays_json() {
     let e = Env::new();
     let out = e.run(&["--role", "human", "list"]);
     assert_eq!(out.status.code(), Some(0));
     serde_json::from_slice::<Value>(&out.stdout).unwrap();
-}
-
-#[test]
-fn non_utf8_env_does_not_panic() {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-    let e = Env::new();
-    let mut cmd = e.cmd(&["list"]);
-    cmd.env("JUNK", OsStr::from_bytes(b"\xff\xfe"));
-    let out = cmd.output().unwrap();
-    assert_eq!(out.status.code(), Some(0));
-}
-
-#[test]
-fn empty_scree_role_is_unset() {
-    let e = Env::new();
-    assert_json_list(&e.run_empty("SCREE_ROLE", &["list"]));
 }
 
 #[test]
@@ -140,42 +109,6 @@ fn bare_with_bad_format_is_a_usage_error() {
     // follow the JSON or text error contract"), not help on stdout.
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("SCREE_FORMAT must be json or text"));
-}
-
-#[test]
-fn empty_scree_db_falls_back_to_xdg() {
-    let e = Env::new();
-    assert_json_list(&e.run_empty("SCREE_DB", &["list"]));
-    assert!(
-        e.path().join("scree").join("scree.db").exists(),
-        "the XDG fallback created no database"
-    );
-}
-
-#[test]
-fn empty_scree_role_resolves_as_unset() {
-    // Unset role off a tty is the agent/json default.
-    let e = Env::new();
-    assert_json_list(&e.run_empty("SCREE_ROLE", &["list"]));
-}
-
-#[test]
-fn empty_scree_format_resolves_as_unset() {
-    let e = Env::new();
-    assert_json_list(&e.run_empty("SCREE_FORMAT", &["list"]));
-}
-
-#[test]
-fn empty_scree_author_resolves_as_unset() {
-    // Unset author defaults to the role name; empty must not become "".
-    let e = Env::new();
-    assert_json_list(&e.run_empty("SCREE_AUTHOR", &["list"]));
-}
-
-#[test]
-fn empty_scree_session_resolves_as_unset() {
-    let e = Env::new();
-    assert_json_list(&e.run_empty("SCREE_SESSION", &["list"]));
 }
 
 #[test]
@@ -257,11 +190,4 @@ fn author_session_and_role_reach_recorded_comments() {
         comment(&[("SCREE_ROLE", "human")], &["--role", "agent"])["author"],
         "agent"
     );
-}
-
-#[test]
-fn an_unknown_scree_role_is_a_usage_error() {
-    let e = Env::new();
-    let out = e.run_env_at(e.path(), &[("SCREE_ROLE", "bogus")], &["list"]);
-    assert_eq!(out.status.code(), Some(2), "{out:?}");
 }

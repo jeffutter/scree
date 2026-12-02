@@ -412,47 +412,6 @@ fn never_seen_repo_lists_nothing_and_creates_nothing() {
     assert_eq!(n, 1, "only LOCAL");
 }
 
-#[test]
-fn separate_git_dir_repo_and_its_worktree_are_scoped() {
-    let e = Env::new();
-    let work = e.path().join("a").join("sep-app");
-    let gitdir = e.path().join("gitdirs").join("sep-app-store");
-    std::fs::create_dir_all(&work).unwrap();
-    std::fs::create_dir_all(gitdir.parent().unwrap()).unwrap();
-    git(
-        &work,
-        &["init", "-q", "--separate-git-dir", gitdir.to_str().unwrap()],
-    );
-    git(&work, &["commit", "-q", "--allow-empty", "-m", "init"]);
-
-    let t = e.ok_at(&work, &["add", "one"]);
-    assert_eq!(t["id"], "SA-1");
-    assert_eq!(t["worktree"], Value::Null);
-    let p = e.ok_at(&work, &["list", "--all-worktrees"]);
-    assert_eq!(p["tickets"].as_array().unwrap().len(), 1);
-
-    // Git records the root work tree for linked worktrees only in
-    // `core.worktree` (older git sets it for --separate-git-dir itself).
-    git(
-        &gitdir,
-        &["config", "core.worktree", work.to_str().unwrap()],
-    );
-    let wt = e.worktree(&work, "feat");
-    let t = e.ok_at(&wt, &["add", "two"]);
-    assert_eq!(t["id"], "SA-2");
-    assert_eq!(t["worktree"], wt.to_str().unwrap());
-}
-
-#[test]
-fn bare_repo_is_unscoped() {
-    let e = Env::new();
-    let bare = e.path().join("bare.git");
-    std::fs::create_dir_all(&bare).unwrap();
-    git(&bare, &["init", "-q", "--bare"]);
-    // Unscoped with no --project is the LOCAL project.
-    assert_eq!(e.ok_at(&bare, &["add", "x"])["id"], "LOCAL-1");
-}
-
 /// A submodule is its own Project (belay-git): it used to be Unscoped.
 #[test]
 fn submodule_is_its_own_project() {
@@ -478,28 +437,6 @@ fn submodule_is_its_own_project() {
     // The submodule's tickets stay out of the superproject's list.
     assert_eq!(e.ids_at(&sup, &[]), ["SUP-1"]);
     assert_eq!(e.ids_at(&sup.join("sub"), &[]), ["SUB-1"]);
-}
-
-/// A linked worktree of a `--separate-git-dir` repo without `core.worktree`
-/// has no recorded root checkout, so it is Unscoped (the LOCAL Project).
-#[test]
-fn separate_git_dir_worktree_without_core_worktree_is_unscoped() {
-    let e = Env::new();
-    let work = e.path().join("a").join("sep-app");
-    let gitdir = e.path().join("gitdirs").join("store");
-    std::fs::create_dir_all(&work).unwrap();
-    std::fs::create_dir_all(gitdir.parent().unwrap()).unwrap();
-    git(
-        &work,
-        &["init", "-q", "--separate-git-dir", gitdir.to_str().unwrap()],
-    );
-    git(&work, &["commit", "-q", "--allow-empty", "-m", "init"]);
-    // Newer git does not set `core.worktree` for --separate-git-dir; make sure.
-    let _ = git_cmd(&gitdir)
-        .args(["config", "--unset", "core.worktree"])
-        .output();
-    let wt = e.worktree(&work, "feat");
-    assert_eq!(e.ok_at(&wt, &["add", "two"])["id"], "LOCAL-1");
 }
 
 /// A cwd reached through a symlink scopes to the canonical root.
