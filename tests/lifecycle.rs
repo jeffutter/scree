@@ -517,7 +517,7 @@ fn unreadable_stdin_is_not_a_database_error() {
 
 fn lib_who() -> scree::identity::Identity {
     scree::identity::Identity {
-        role: scree::identity::Role::Agent,
+        role: belay_core::Role::Agent,
         author: "agent".into(),
         session: None,
     }
@@ -625,7 +625,7 @@ fn comment_edit_stale_conflicts_current_and_none_succeed() {
 
 #[test]
 fn available_actions_by_status_and_role() {
-    use scree::identity::Role::{Agent, Human};
+    use belay_core::Role::{Agent, Human};
     use scree::ticket::Move::*;
     let e = Env::new();
     let conn = scree::db::open(&e.db()).unwrap();

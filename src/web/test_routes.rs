@@ -44,7 +44,7 @@ async fn page(State(state): State<AppState>) -> Response {
     };
     let ctx = PageCtx {
         route: Route::List,
-        role: state.identity.role.as_str(),
+        role: state.identity.role_label(),
         scope: &ScopeFilter::All,
         banner: None,
     };

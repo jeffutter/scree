@@ -31,12 +31,13 @@ pub mod web;
 
 use std::path::{Path, PathBuf};
 
+use belay_core::Role;
 use cli::{
     Command, CommentCommand, CriteriaCommand, DecisionCommand, DepCommand, ProjectCommand, Root,
     WebCommand,
 };
 use error::{Error, Result, TextField};
-use identity::{Env, Identity, Role};
+use identity::{Env, Identity};
 use output::{GraphOut, ImportOut, RelinkOut, Reply, StreamsOut, SweepOut};
 use scope::ScopeSel;
 use ticket::ListRequest;

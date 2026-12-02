@@ -581,13 +581,13 @@ pub enum Move {
 /// shape: key labels, no Role). Advisory only: `transition` stays the
 /// authority. For example Reopen is listed for any closed ticket but is still
 /// refused when its parent is settled, which the detail does not carry.
-pub fn available_actions(d: &TicketDetail, role: crate::identity::Role) -> Vec<Move> {
+pub fn available_actions(d: &TicketDetail, role: belay_core::Role) -> Vec<Move> {
     let t = &d.ticket;
     let mut v = vec![];
     match t.status.as_str() {
         "draft" => v.push(Move::Ready),
         "ready" => {
-            let human_only = role == crate::identity::Role::Agent && t.for_who == "human";
+            let human_only = role == belay_core::Role::Agent && t.for_who == "human";
             if t.available && !human_only {
                 v.push(Move::Start);
             }
@@ -764,7 +764,7 @@ pub fn transition(
                         "{id} is not the first unsettled {waits_on} of its parent"
                     )));
                 }
-                if who.role == crate::identity::Role::Agent && for_who == "human" {
+                if who.role == belay_core::Role::Agent && for_who == "human" {
                     return Err(Error::Refused(format!("{id} is for a human")));
                 }
                 claim(tx, row, id, who)?;
@@ -773,7 +773,7 @@ pub fn transition(
                 if status != "active" {
                     return refuse("reclaim");
                 }
-                if who.role == crate::identity::Role::Agent && for_who == "human" {
+                if who.role == belay_core::Role::Agent && for_who == "human" {
                     return Err(Error::Refused(format!("{id} is for a human")));
                 }
                 let (author, session, touched): (String, String, Option<String>) = tx.query_row(
@@ -819,7 +819,7 @@ pub fn transition(
                         row,
                         who.author,
                         who.session,
-                        who.role.as_str(),
+                        who.role_label(),
                         format!("reclaimed stale claim from {prev}")
                     ],
                 )?;
@@ -888,7 +888,7 @@ pub fn transition(
                         "INSERT INTO comments (ticket_id, author, session, role, body, created_at)
                          VALUES (?1, ?2, ?3, ?4, ?5, {NOW})"
                     ),
-                    params![row, who.author, who.session, who.role.as_str(), reason],
+                    params![row, who.author, who.session, who.role_label(), reason],
                 )?;
                 let children: Vec<i64> = tx
                     .prepare(&format!(
@@ -911,7 +911,7 @@ pub fn transition(
                                 "INSERT INTO comments (ticket_id, author, session, role, body, created_at)
                                  VALUES (?1, ?2, ?3, ?4, ?5, {NOW})"
                             ),
-                            params![target, who.author, who.session, who.role.as_str(), body],
+                            params![target, who.author, who.session, who.role_label(), body],
                         )?;
                     }
                     tx.execute(
@@ -1118,7 +1118,7 @@ pub fn comment_add(
                 "INSERT INTO comments (ticket_id, author, session, role, body, created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, {NOW})"
             ),
-            params![row, who.author, who.session, who.role.as_str(), body],
+            params![row, who.author, who.session, who.role_label(), body],
         )?;
         touch(tx, row, who)?;
         build(tx, row)
@@ -1262,7 +1262,7 @@ fn reparent(tx: &Connection, row: i64, change: ParentChange, who: &Identity) -> 
             "{old_id} is archived and cannot be re-parented"
         )));
     }
-    if who.role == crate::identity::Role::Agent && for_who == "human" {
+    if who.role == belay_core::Role::Agent && for_who == "human" {
         return Err(Error::Refused(format!(
             "{old_id} is for a human; an agent may only re-parent tickets for agent"
         )));
@@ -1358,7 +1358,7 @@ fn reparent(tx: &Connection, row: i64, change: ParentChange, who: &Identity) -> 
             "INSERT INTO comments (ticket_id, author, session, role, body, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, {NOW})"
         ),
-        params![row, who.author, who.session, who.role.as_str(), note],
+        params![row, who.author, who.session, who.role_label(), note],
     )?;
     Ok(())
 }
@@ -1433,7 +1433,7 @@ pub fn edit(
         if let Some(w) = f.for_who
             && w.as_str() != for_who
         {
-            if who.role == crate::identity::Role::Agent && w != ForWho::Human {
+            if who.role == belay_core::Role::Agent && w != ForWho::Human {
                 return Err(Error::Refused(
                     "an agent may only reassign a ticket to human".into(),
                 ));
@@ -1810,8 +1810,8 @@ fn list_conds(
 
 fn role_default(who: &Identity) -> ForWho {
     match who.role {
-        crate::identity::Role::Agent => ForWho::Agent,
-        crate::identity::Role::Human => ForWho::Human,
+        belay_core::Role::Agent => ForWho::Agent,
+        belay_core::Role::Human => ForWho::Human,
     }
 }
 
@@ -1923,7 +1923,7 @@ pub fn start_next(
     who: &Identity,
 ) -> Result<TicketDetail> {
     let for_who = for_who.unwrap_or_else(|| role_default(who));
-    if who.role == crate::identity::Role::Agent && for_who == ForWho::Human {
+    if who.role == belay_core::Role::Agent && for_who == ForWho::Human {
         return Err(Error::Refused(
             "an agent cannot start a human ticket".into(),
         ));

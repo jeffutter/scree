@@ -24,7 +24,7 @@ use rusqlite::Connection;
 use crate::actions;
 use crate::cli::{ForWho, Status};
 use crate::error::{Error, Result};
-use crate::identity::{Identity, Role};
+use crate::identity::Identity;
 use crate::model::Ticket;
 use crate::ticket::ListRequest;
 use crate::ticket::{self, ScopeFilter};
@@ -36,6 +36,7 @@ use crate::web::state::blocking;
 use crate::web::view::components::{self, FIRST_RENDER_ROWS};
 use crate::web::view::layout::{self, PageCtx, Route};
 use crate::web::view::{self, picker, ticket_row};
+use belay_core::Role;
 
 /// The parts of a Board URL beyond the scope.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -387,7 +388,7 @@ pub async fn page(
         Err(e) => return WebError::new(e, "board").into_response(),
     };
     let db = state.db.clone();
-    let role = state.identity.role.as_str();
+    let role = state.identity.role_label();
     let filter = scope.filter.clone();
     let result = blocking(move || {
         let conn = crate::db::open(&db)?;

@@ -54,7 +54,7 @@ pub fn run(
     let changes = spawn_watcher(db_path)?;
     let mut state = State::starting_in(
         scope,
-        format!("{}/{}", identity.role.as_str(), identity.author),
+        format!("{}/{}", identity.role_label(), identity.author),
         theme::Theme::from_env(env),
     );
     let _guard = terminal::Guard::enter().map_err(terminal_err)?;

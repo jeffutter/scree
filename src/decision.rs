@@ -10,7 +10,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::cli::Status;
 use crate::db;
 use crate::error::{Error, Result};
-use crate::identity::{Env, Identity, Role};
+use crate::identity::{Env, Identity};
 use crate::model::{
     DecidedDecision, DecidedResult, DecisionDetail, DecisionsResult, OpenDecision, ProjectRef,
     SimilarDecision,
@@ -22,6 +22,7 @@ use crate::sweep;
 use crate::ticket::{
     ScopeFilter, display_id, filter_project, resolve, scope_project, time_bound, touch,
 };
+use belay_core::Role;
 use uuid::Uuid;
 
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";

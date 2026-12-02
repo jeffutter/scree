@@ -13,7 +13,7 @@ use rusqlite::Connection;
 
 use crate::cli::{ForWho, Status};
 use crate::error::{Error, Result};
-use crate::identity::{Identity, Role};
+use crate::identity::Identity;
 use crate::ticket::{self, ScopeFilter};
 use crate::web::AppState;
 use crate::web::error::{LoggedExt, WebError, unreadable};
@@ -23,6 +23,7 @@ use crate::web::state::blocking;
 use crate::web::view::components::{self, FIRST_RENDER_ROWS};
 use crate::web::view::layout::{self, PageCtx, Route};
 use crate::web::view::{self, picker, ticket_row};
+use belay_core::Role;
 
 /// The most rows one request may ask for with `limit`.
 pub const MAX_LIMIT: usize = 5000;
@@ -411,7 +412,7 @@ pub async fn index(
         Err(e) => return WebError::new(e, "filter").into_response(),
     };
     let db = state.db.clone();
-    let role = state.identity.role.as_str();
+    let role = state.identity.role_label();
     let filter = scope.filter.clone();
     let result = blocking(move || {
         let conn = crate::db::open(&db)?;

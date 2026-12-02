@@ -374,7 +374,7 @@ impl<'a> Import<'a> {
                 ticket,
                 self.who.author,
                 self.who.session,
-                self.who.role.as_str(),
+                self.who.role_label(),
                 body
             ],
         )?;

@@ -840,7 +840,7 @@ fn scope_filter_matches_cli_scope() {
 
     let conn = scree::db::open(&e.db()).unwrap();
     let who = scree::identity::Identity {
-        role: scree::identity::Role::Agent,
+        role: belay_core::Role::Agent,
         author: "agent".into(),
         session: None,
     };
@@ -964,7 +964,7 @@ fn list_search_matches_id_title_description() {
 
     let conn = scree::db::open(&e.db()).unwrap();
     let who = scree::identity::Identity {
-        role: scree::identity::Role::Agent,
+        role: belay_core::Role::Agent,
         author: "agent".into(),
         session: None,
     };
@@ -1013,7 +1013,7 @@ fn count_in_equals_unlimited_list() {
     let W3 { wt1, .. } = w3_fixture(&e);
     let conn = scree::db::open(&e.db()).unwrap();
     let who = scree::identity::Identity {
-        role: scree::identity::Role::Agent,
+        role: belay_core::Role::Agent,
         author: "agent".into(),
         session: None,
     };

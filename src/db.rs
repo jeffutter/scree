@@ -24,19 +24,14 @@ const DATABASE: belay_sqlite::Database = belay_sqlite::Database {
     setup: register_uuid_v7,
 };
 
-/// Pick the database path: flag, then `SCREE_DB`, then `$XDG_DATA_HOME`,
-/// then `$HOME/.local/share`.
-pub fn resolve_path(flag: Option<PathBuf>, env: &belay_core::Env) -> Result<PathBuf> {
+/// Pick the database path from the real environment: flag, then `SCREE_DB`,
+/// then `$XDG_DATA_HOME`, then `$HOME/.local/share`.
+pub fn resolve_path_from_env(flag: Option<PathBuf>) -> Result<PathBuf> {
     Ok(belay_sqlite::resolve_path(
         &crate::TOOL,
         flag.as_deref(),
-        env,
+        &belay_cli::env_from_process(),
     )?)
-}
-
-/// Resolve the path from the real environment.
-pub fn resolve_path_from_env(flag: Option<PathBuf>) -> Result<PathBuf> {
-    resolve_path(flag, &belay_cli::env_from_process())
 }
 
 /// Open (creating the parent directory and file if needed), configure and

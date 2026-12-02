@@ -214,9 +214,9 @@ mod tests {
     use super::*;
     use crate::cli::{ForWho, NewStatus};
     use crate::error::Error;
-    use crate::identity::Role;
     use crate::scope::Scope;
     use crate::ticket::{NewTicket, ParentChange};
+    use belay_core::Role;
 
     fn who() -> Identity {
         Identity {

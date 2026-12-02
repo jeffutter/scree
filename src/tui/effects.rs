@@ -293,9 +293,9 @@ fn transition(
 mod tests {
     use super::*;
     use crate::cli::{ForWho, NewStatus};
-    use crate::identity::Role;
     use crate::scope::Scope;
     use crate::ticket::NewTicket;
+    use belay_core::Role;
 
     #[test]
     fn scope_args_per_mode() {

@@ -14,7 +14,6 @@ use rusqlite::Connection;
 
 use crate::cli::Status;
 use crate::error::{Error, Result};
-use crate::identity::Role;
 use crate::model::{Blocked, Blocker, Comment, Criterion, TicketDetail};
 use crate::ticket::{self, Move, ScopeFilter, SiblingRef};
 use crate::web::AppState;
@@ -23,6 +22,7 @@ use crate::web::state::blocking;
 use crate::web::view::components::{self, dialog, dialog_with};
 use crate::web::view::layout::{self, PageCtx, Route};
 use crate::web::view::{self, markdown};
+use belay_core::Role;
 
 /// The text of the gone state; the live test looks for it.
 pub const GONE: &str = "This ticket was removed or never existed";
@@ -903,7 +903,7 @@ pub fn live(db: &std::path::Path, id: &str) -> Result<String> {
 pub async fn show(State(state): State<AppState>, Path(id): Path<String>) -> Response {
     let db = state.db.clone();
     let role_kind = state.identity.role;
-    let role = role_kind.as_str();
+    let role = state.identity.role_label();
     let want = id.clone();
     let result = blocking(move || {
         let conn = crate::db::open(&db)?;
