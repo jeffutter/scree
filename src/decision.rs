@@ -10,7 +10,6 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::cli::Status;
 use crate::db;
 use crate::error::{Error, Result};
-use crate::identity::{Env, Identity};
 use crate::model::{
     DecidedDecision, DecidedResult, DecisionDetail, DecisionsResult, OpenDecision, ProjectRef,
     SimilarDecision,
@@ -23,6 +22,7 @@ use crate::ticket::{
     ScopeFilter, display_id, filter_project, resolve, scope_project, time_bound, touch,
 };
 use belay_core::Role;
+use belay_core::{Caller, Env};
 use uuid::Uuid;
 
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
@@ -209,7 +209,7 @@ fn project_key(conn: &Connection, id: i64) -> Result<String> {
 
 /// Answering is for humans only, mirroring the rule that agents cannot start
 /// `--for human` tickets.
-pub fn require_human(who: &Identity) -> Result<()> {
+pub fn require_human(who: &Caller) -> Result<()> {
     if who.role == Role::Agent {
         return Err(Error::Refused(
             "decisions are answered by a human; an agent cannot answer".into(),
@@ -237,7 +237,7 @@ pub fn add(
     question: &str,
     options: &[String],
     recommend: Option<usize>,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<DecisionDetail> {
     if question.trim().is_empty() {
         return Err(Error::Usage("decision question must not be empty".into()));
@@ -304,7 +304,7 @@ pub fn link(
     ctx: &Ctx,
     id: &str,
     ticket: &str,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<DecisionDetail> {
     db::write(conn, |tx| {
         let d = locate(tx, ctx, id)?;
@@ -335,7 +335,7 @@ pub fn unlink(
     ctx: &Ctx,
     id: &str,
     ticket: &str,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<DecisionDetail> {
     db::write(conn, |tx| {
         let d = locate(tx, ctx, id)?;
@@ -388,7 +388,7 @@ pub fn answer(
     id: &str,
     how: Resolution,
     rationale: Option<&str>,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<DecisionDetail> {
     require_human(who)?;
     if let Resolution::Text(t) = how

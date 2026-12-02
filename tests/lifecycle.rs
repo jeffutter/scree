@@ -515,12 +515,8 @@ fn unreadable_stdin_is_not_a_database_error() {
     assert_eq!(after["updated_at"], before["updated_at"]);
 }
 
-fn lib_who() -> scree::identity::Identity {
-    scree::identity::Identity {
-        role: belay_core::Role::Agent,
-        author: "agent".into(),
-        session: None,
-    }
+fn lib_who() -> belay_core::Caller {
+    scree::identity::caller(belay_core::Role::Agent, "agent", None)
 }
 
 fn edit_title<'a>(

@@ -32,19 +32,18 @@ pub mod web;
 use std::path::{Path, PathBuf};
 
 use belay_core::Role;
+use belay_core::{Caller, Env};
 use cli::{
     Command, CommentCommand, CriteriaCommand, DecisionCommand, DepCommand, ProjectCommand, Root,
     WebCommand,
 };
 use error::{Error, Result, TextField};
-use identity::{Env, Identity};
 use output::{GraphOut, ImportOut, RelinkOut, Reply, StreamsOut, SweepOut};
 use scope::ScopeSel;
 use ticket::ListRequest;
 
-fn ticket_out(t: model::TicketDetail) -> Result<Reply> {
-    Ok(Reply::new(t))
-}
+/// belay resolves a caller for any tool with a human role, which scree has.
+const HUMAN_ROLE: &str = "scree defines a human role, so belay resolves a caller";
 
 /// The TUI's Scope and the Project override it loads with, resolved once with
 /// the same rule as every other command.
@@ -58,18 +57,18 @@ fn tui_scope(project: Option<&Path>, cwd: &Path) -> Result<(scope::Scope, Option
     Ok((scope::detect(&at)?, args.project_root))
 }
 
-/// Starts the TUI. It is a human surface: the caller passes the Identity (Role
+/// Starts the TUI. It is a human surface: the caller passes the Caller (Role
 /// human unless `--role` / `SCREE_ROLE` says otherwise). Refuses before the
 /// database or terminal is touched, then sweeps once like the other commands.
 fn start_tui(
     db: Option<PathBuf>,
     project: Option<&Path>,
-    identity: &identity::Identity,
+    identity: &Caller,
     env: &Env,
     cwd: &Path,
 ) -> Result<()> {
     tui::check_tty(env)?;
-    let path = db::resolve_path_from_env(db)?;
+    let path = belay_sqlite::resolve_path(&TOOL, db.as_deref(), env)?;
     let mut conn = db::open(&path)?;
     sweep::sweep_auto(&mut conn, env, cwd, None, project)?;
     let (tui_scope, project_root) = tui_scope(project, cwd)?;
@@ -85,18 +84,19 @@ fn start_tui(
 }
 
 /// Starts the web server. The web UI is a human surface and never sweeps; the
-/// caller must pass a human Identity (`--role` and `SCREE_ROLE` are ignored by
+/// caller must pass a human Caller (`--role` and `SCREE_ROLE` are ignored by
 /// the caller), so a browser page can never act as an agent.
 fn start_web(
     db: Option<PathBuf>,
-    identity: &identity::Identity,
+    env: &Env,
+    identity: &Caller,
     bind: &str,
     port: u16,
     i_know_this_is_open: bool,
 ) -> Result<()> {
     debug_assert_eq!(identity.role, Role::Human);
     let config = web::config::Config::parse(bind, port, i_know_this_is_open)?;
-    let path = db::resolve_path_from_env(db)?;
+    let path = belay_sqlite::resolve_path(&TOOL, db.as_deref(), env)?;
     drop(db::open(&path)?);
     web::run(path, identity, config)
 }
@@ -117,9 +117,9 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
             )
         }) {
             Some(c) => c.clone(),
-            None => forced_caller(cli, belay_core::Role::Human)?,
+            None => cli.caller_with_role(Role::Human).expect(HUMAN_ROLE),
         };
-        start_tui(db, project.as_deref(), &Identity::from(&caller), env, cwd)?;
+        start_tui(db, project.as_deref(), &caller, env, cwd)?;
         return Ok(Reply::quiet());
     }
     if let Some(Command::Web {
@@ -129,7 +129,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
     {
         // Anyone may ask, whatever the Role. The database is neither opened
         // nor created: only its path names the server.
-        let path = db::resolve_path_from_env(db)?;
+        let path = belay_sqlite::resolve_path(&TOOL, db.as_deref(), env)?;
         let status = web::control::query(&path)?.ok_or_else(|| {
             Error::NotFound(format!(
                 "no scree web server is running for {}",
@@ -147,11 +147,11 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
     {
         // Always human: --role and SCREE_ROLE are ignored, so a browser page
         // can never act as an agent.
-        let identity = Identity::from(&forced_caller(cli, belay_core::Role::Human)?);
-        start_web(db, &identity, bind, *port, *i_know_this_is_open)?;
+        let identity = cli.caller_with_role(Role::Human).expect(HUMAN_ROLE);
+        start_web(db, env, &identity, bind, *port, *i_know_this_is_open)?;
         return Ok(Reply::quiet());
     }
-    let identity = Identity::from(&caller_of(cli)?);
+    let identity = cli.caller().expect(HUMAN_ROLE).clone();
     // The skill is raw text and needs no database: handle it before db::open.
     if let Some(Command::Skill { check }) = &command {
         let skill = skill::skill();
@@ -162,7 +162,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
     }
 
     // belay already folded SCREE_DB into the global db; the XDG fallback lives in db.
-    let path = db::resolve_path_from_env(db)?;
+    let path = belay_sqlite::resolve_path(&TOOL, db.as_deref(), env)?;
     let mut conn = db::open(&path)?;
     // Standard input can be read once per command, whichever field asks.
     let mut stdin = belay_cli::Input::stdin();
@@ -229,7 +229,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
             }))
         }
         Command::Next(a) => Ok(Reply::new(lifecycle::next(&mut conn, &ctx, a.into())?)),
-        Command::Show { id } => ticket_out(lifecycle::show(&conn, &id)?),
+        Command::Show { id } => Ok(Reply::new(lifecycle::show(&conn, &id)?)),
         Command::Export(a) => {
             if globals.text {
                 return Err(Error::Usage("export writes JSON only; drop --text".into()));
@@ -274,7 +274,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
                 parent: a.parent,
                 blocked_by: a.blocked_by,
             };
-            ticket_out(lifecycle::add(&mut conn, &ctx, &input)?)
+            Ok(Reply::new(lifecycle::add(&mut conn, &ctx, &input)?))
         }
         Command::Edit(a) => {
             let input = lifecycle::EditInput {
@@ -290,10 +290,10 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
                 },
                 id: a.id,
             };
-            ticket_out(lifecycle::edit(&mut conn, &ctx, &input)?)
+            Ok(Reply::new(lifecycle::edit(&mut conn, &ctx, &input)?))
         }
-        Command::Ready { id } => ticket_out(lifecycle::ready(&mut conn, &ctx, &id)?),
-        Command::Draft { id } => ticket_out(lifecycle::draft(&mut conn, &ctx, &id)?),
+        Command::Ready { id } => Ok(Reply::new(lifecycle::ready(&mut conn, &ctx, &id)?)),
+        Command::Draft { id } => Ok(Reply::new(lifecycle::draft(&mut conn, &ctx, &id)?)),
         Command::Start(a) => {
             let input = match a.id {
                 Some(_) if a.for_who.is_some() => {
@@ -306,7 +306,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
                 Some(id) => lifecycle::StartInput::Id(id),
                 None => lifecycle::StartInput::Next { for_who: a.for_who },
             };
-            ticket_out(lifecycle::start(&mut conn, &ctx, input)?)
+            Ok(Reply::new(lifecycle::start(&mut conn, &ctx, input)?))
         }
         Command::Reorder(a) => {
             let place = match (a.before, a.after, a.first) {
@@ -315,69 +315,73 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
                 (_, _, true) => lifecycle::Placement::First,
                 _ => lifecycle::Placement::Last,
             };
-            ticket_out(lifecycle::reorder(&mut conn, &a.id, &place)?)
+            Ok(Reply::new(lifecycle::reorder(&mut conn, &a.id, &place)?))
         }
-        Command::Move(a) => ticket_out(lifecycle::move_tree(
+        Command::Move(a) => Ok(Reply::new(lifecycle::move_tree(
             &mut conn,
             &ctx,
             &a.id,
             a.worktree.as_deref(),
-        )?),
+        )?)),
         Command::Release(a) => {
             let handoff = a.handoff.resolve(&mut stdin).field("--handoff")?;
-            ticket_out(lifecycle::release(&mut conn, &ctx, &a.id, handoff)?)
+            Ok(Reply::new(lifecycle::release(
+                &mut conn, &ctx, &a.id, handoff,
+            )?))
         }
-        Command::Done { id, force, commits } => {
-            ticket_out(lifecycle::done(&mut conn, &ctx, &id, force, &commits)?)
-        }
-        Command::Link { id, shas } => ticket_out(lifecycle::link(&mut conn, &ctx, &id, &shas)?),
+        Command::Done { id, force, commits } => Ok(Reply::new(lifecycle::done(
+            &mut conn, &ctx, &id, force, &commits,
+        )?)),
+        Command::Link { id, shas } => Ok(Reply::new(lifecycle::link(&mut conn, &ctx, &id, &shas)?)),
         Command::Tui | Command::Web { .. } => unreachable!("handled before identity resolves"),
         Command::Skill { .. } => unreachable!("handled before the database opens"),
         Command::Sweep { dry_run } => {
             let r = sweep::sweep_command(&mut conn, cwd, project.as_deref(), dry_run)?;
             Ok(Reply::new(SweepOut(r)))
         }
-        Command::Archive { id } => ticket_out(lifecycle::archive(&mut conn, &id, true)?),
-        Command::Unarchive { id } => ticket_out(lifecycle::archive(&mut conn, &id, false)?),
+        Command::Archive { id } => Ok(Reply::new(lifecycle::archive(&mut conn, &id, true)?)),
+        Command::Unarchive { id } => Ok(Reply::new(lifecycle::archive(&mut conn, &id, false)?)),
         Command::Abandon { id, reason } => {
             let reason = reason.resolve(&mut stdin).field("abandon reason")?;
-            ticket_out(lifecycle::abandon(&mut conn, &ctx, &id, reason)?)
+            Ok(Reply::new(lifecycle::abandon(
+                &mut conn, &ctx, &id, reason,
+            )?))
         }
-        Command::Reopen { id } => ticket_out(lifecycle::reopen(&mut conn, &ctx, &id)?),
+        Command::Reopen { id } => Ok(Reply::new(lifecycle::reopen(&mut conn, &ctx, &id)?)),
         Command::Dep(DepCommand::Add { id, blocker }) => {
             let t = notes::dep_add(&mut conn, &identity, &id, &blocker)?;
-            ticket_out(t)
+            Ok(Reply::new(t))
         }
         Command::Dep(DepCommand::Rm { id, blocker }) => {
             let t = notes::dep_rm(&mut conn, &identity, &id, &blocker)?;
-            ticket_out(t)
+            Ok(Reply::new(t))
         }
         Command::Criteria(CriteriaCommand::Add { id, criterion }) => {
             let criterion = criterion.resolve(&mut stdin).field("criterion text")?;
             let t = notes::criteria_add(&mut conn, &identity, &id, &criterion)?;
-            ticket_out(t)
+            Ok(Reply::new(t))
         }
         Command::Criteria(CriteriaCommand::Rm { target }) => {
             let t = notes::criteria_rm(&mut conn, &identity, &target)?;
-            ticket_out(t)
+            Ok(Reply::new(t))
         }
         Command::Check { target, evidence } => {
             let evidence = evidence.resolve(&mut stdin).field("--evidence")?;
             let t = notes::check(&mut conn, &identity, &target, evidence.as_deref())?;
-            ticket_out(t)
+            Ok(Reply::new(t))
         }
         Command::Uncheck { target } => {
             let t = notes::uncheck(&mut conn, &identity, &target)?;
-            ticket_out(t)
+            Ok(Reply::new(t))
         }
         Command::Comment(CommentCommand::Add { id, body }) => {
             let body = body.resolve(&mut stdin).field("comment body")?;
             let t = notes::comment_add(&mut conn, &identity, &id, &body)?;
-            ticket_out(t)
+            Ok(Reply::new(t))
         }
         Command::Comment(CommentCommand::Rm { id, comment_id }) => {
             let t = notes::comment_rm(&mut conn, &identity, &id, comment_id)?;
-            ticket_out(t)
+            Ok(Reply::new(t))
         }
         Command::Comment(CommentCommand::Edit {
             id,
@@ -386,7 +390,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
         }) => {
             let body = body.resolve(&mut stdin).field("comment body")?;
             let t = notes::comment_edit(&mut conn, &identity, &id, comment_id, &body)?;
-            ticket_out(t)
+            Ok(Reply::new(t))
         }
         Command::Decisions(a) => {
             let ctx = decision::Ctx {
@@ -461,17 +465,6 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
             Ok(Reply::new(RelinkOut(v)))
         }
     }
-}
-
-fn caller_of(cli: &belay_cli::Cli) -> Result<belay_core::Caller> {
-    cli.caller()
-        .cloned()
-        .ok_or_else(|| Error::Invalid("belay resolved no caller".into()))
-}
-
-fn forced_caller(cli: &belay_cli::Cli, role: belay_core::Role) -> Result<belay_core::Caller> {
-    cli.caller_with_role(role)
-        .ok_or_else(|| Error::Invalid("belay resolved no caller".into()))
 }
 
 #[cfg(test)]

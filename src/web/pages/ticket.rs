@@ -903,7 +903,7 @@ pub fn live(db: &std::path::Path, id: &str) -> Result<String> {
 pub async fn show(State(state): State<AppState>, Path(id): Path<String>) -> Response {
     let db = state.db.clone();
     let role_kind = state.identity.role;
-    let role = state.identity.role_label();
+    let role = state.identity.role_label;
     let want = id.clone();
     let result = blocking(move || {
         let conn = crate::db::open(&db)?;

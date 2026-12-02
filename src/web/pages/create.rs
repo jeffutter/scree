@@ -150,7 +150,7 @@ pub fn form(filter: &ScopeFilter, mode: Mode, created: Option<&str>) -> Markup {
 /// `GET /new`: the full form for the picked scope.
 pub async fn new_page(State(state): State<AppState>, Scoped(scope): Scoped) -> Response {
     let db = state.db.clone();
-    let role = state.identity.role_label();
+    let role = state.identity.role_label;
     let result = blocking(move || view::banner_counts(&crate::db::open(&db)?)).await;
     let mut logged = None;
     let (status, banner, body) = match result {

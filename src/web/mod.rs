@@ -30,7 +30,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::watch;
 
 use crate::error::{Error, Result};
-use crate::identity::Identity;
+use belay_core::Caller;
 use state::Live;
 
 /// How long a signal waits for open requests before exiting anyway.
@@ -40,7 +40,7 @@ const DRAIN: Duration = Duration::from_secs(2);
 /// once bound; port 0 picks a free port. The address is also answered on the
 /// database's control socket, and a second server on one database is refused.
 /// The database must already exist.
-pub fn run(db: std::path::PathBuf, identity: &Identity, cfg: config::Config) -> Result<()> {
+pub fn run(db: std::path::PathBuf, identity: &Caller, cfg: config::Config) -> Result<()> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
@@ -49,13 +49,13 @@ pub fn run(db: std::path::PathBuf, identity: &Identity, cfg: config::Config) -> 
     runtime.block_on(serve(AppState { db, identity, live }, cfg))
 }
 
-/// What every handler needs: where the database is, the Identity writes run
+/// What every handler needs: where the database is, the Caller writes run
 /// as (always the human Role) and the live-update state. Handlers open a connection per request (local, single
 /// user).
 #[derive(Clone)]
 struct AppState {
     db: PathBuf,
-    identity: Identity,
+    identity: Caller,
     live: Arc<Live>,
 }
 

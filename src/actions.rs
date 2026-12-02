@@ -12,23 +12,23 @@
 use rusqlite::Connection;
 
 use crate::error::Result;
-use crate::identity::Identity;
 use crate::model::TicketDetail;
 use crate::ticket::{self, Action, CommitLink, EditFields, Place};
+use belay_core::Caller;
 
-fn act(conn: &mut Connection, id: &str, action: Action, who: &Identity) -> Result<TicketDetail> {
+fn act(conn: &mut Connection, id: &str, action: Action, who: &Caller) -> Result<TicketDetail> {
     ticket::transition(conn, id, action, who)
 }
 
-pub fn ready(conn: &mut Connection, id: &str, who: &Identity) -> Result<TicketDetail> {
+pub fn ready(conn: &mut Connection, id: &str, who: &Caller) -> Result<TicketDetail> {
     act(conn, id, Action::Ready, who)
 }
 
-pub fn draft(conn: &mut Connection, id: &str, who: &Identity) -> Result<TicketDetail> {
+pub fn draft(conn: &mut Connection, id: &str, who: &Caller) -> Result<TicketDetail> {
     act(conn, id, Action::Draft, who)
 }
 
-pub fn start(conn: &mut Connection, id: &str, who: &Identity) -> Result<TicketDetail> {
+pub fn start(conn: &mut Connection, id: &str, who: &Caller) -> Result<TicketDetail> {
     act(conn, id, Action::Start, who)
 }
 
@@ -37,7 +37,7 @@ pub fn release(
     conn: &mut Connection,
     id: &str,
     handoff: Option<String>,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<TicketDetail> {
     act(conn, id, Action::Release { handoff }, who)
 }
@@ -48,7 +48,7 @@ pub fn done(
     id: &str,
     force: bool,
     commits: Vec<CommitLink>,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<TicketDetail> {
     act(conn, id, Action::Done { force, commits }, who)
 }
@@ -58,12 +58,12 @@ pub fn abandon(
     conn: &mut Connection,
     id: &str,
     reason: String,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<TicketDetail> {
     act(conn, id, Action::Abandon { reason }, who)
 }
 
-pub fn reopen(conn: &mut Connection, id: &str, who: &Identity) -> Result<TicketDetail> {
+pub fn reopen(conn: &mut Connection, id: &str, who: &Caller) -> Result<TicketDetail> {
     act(conn, id, Action::Reopen, who)
 }
 
@@ -85,7 +85,7 @@ pub fn criterion_check(
     id: &str,
     number: i64,
     evidence: Option<&str>,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<TicketDetail> {
     ticket::check(conn, &criterion_ref(id, number), evidence, who)
 }
@@ -94,7 +94,7 @@ pub fn criterion_uncheck(
     conn: &mut Connection,
     id: &str,
     number: i64,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<TicketDetail> {
     ticket::uncheck(conn, &criterion_ref(id, number), who)
 }
@@ -103,7 +103,7 @@ pub fn criterion_add(
     conn: &mut Connection,
     id: &str,
     text: &str,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<TicketDetail> {
     ticket::criteria_add(conn, id, text, who)
 }
@@ -112,7 +112,7 @@ pub fn criterion_remove(
     conn: &mut Connection,
     id: &str,
     number: i64,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<TicketDetail> {
     ticket::criteria_rm(conn, &criterion_ref(id, number), who)
 }
@@ -121,7 +121,7 @@ pub fn comment_add(
     conn: &mut Connection,
     id: &str,
     body: &str,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<TicketDetail> {
     ticket::comment_add(conn, id, body, who)
 }
@@ -132,7 +132,7 @@ pub fn comment_edit(
     comment_id: i64,
     body: &str,
     expected_updated_at: Option<&str>,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<TicketDetail> {
     ticket::comment_edit(conn, id, comment_id, body, who, expected_updated_at)
 }
@@ -141,7 +141,7 @@ pub fn comment_remove(
     conn: &mut Connection,
     id: &str,
     comment_id: i64,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<TicketDetail> {
     ticket::comment_rm(conn, id, comment_id, who)
 }
@@ -150,7 +150,7 @@ pub fn dep_add(
     conn: &mut Connection,
     id: &str,
     blocker: &str,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<TicketDetail> {
     ticket::dep_add(conn, id, blocker, who)
 }
@@ -159,7 +159,7 @@ pub fn dep_remove(
     conn: &mut Connection,
     id: &str,
     blocker: &str,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<TicketDetail> {
     ticket::dep_rm(conn, id, blocker, who)
 }
@@ -170,7 +170,7 @@ pub fn edit(
     conn: &mut Connection,
     id: &str,
     fields: &EditFields,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<TicketDetail> {
     ticket::edit(conn, id, fields, who)
 }
@@ -180,7 +180,7 @@ pub fn edit_title(
     conn: &mut Connection,
     id: &str,
     title: &str,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<TicketDetail> {
     let fields = EditFields {
         title: Some(title),
@@ -218,20 +218,12 @@ mod tests {
     use crate::ticket::{NewTicket, ParentChange};
     use belay_core::Role;
 
-    fn who() -> Identity {
-        Identity {
-            role: Role::Human,
-            author: "pat".into(),
-            session: None,
-        }
+    fn who() -> Caller {
+        crate::identity::caller(Role::Human, "pat", None)
     }
 
-    fn agent() -> Identity {
-        Identity {
-            role: Role::Agent,
-            author: "a".into(),
-            session: Some("s".into()),
-        }
+    fn agent() -> Caller {
+        crate::identity::caller(Role::Agent, "a", Some("s"))
     }
 
     fn db() -> (tempfile::TempDir, Connection) {
@@ -290,11 +282,7 @@ mod tests {
             "active"
         );
         // A second caller loses the claim.
-        let other = Identity {
-            role: Role::Agent,
-            author: "o".into(),
-            session: Some("o".into()),
-        };
+        let other = crate::identity::caller(Role::Agent, "o", Some("o"));
         assert!(matches!(
             start(&mut c, &id, &other),
             Err(Error::Conflict(_))

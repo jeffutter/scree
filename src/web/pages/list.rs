@@ -13,7 +13,6 @@ use rusqlite::Connection;
 
 use crate::cli::{ForWho, Status};
 use crate::error::{Error, Result};
-use crate::identity::Identity;
 use crate::ticket::{self, ScopeFilter};
 use crate::web::AppState;
 use crate::web::error::{LoggedExt, WebError, unreadable};
@@ -23,6 +22,7 @@ use crate::web::state::blocking;
 use crate::web::view::components::{self, FIRST_RENDER_ROWS};
 use crate::web::view::layout::{self, PageCtx, Route};
 use crate::web::view::{self, picker, ticket_row};
+use belay_core::Caller;
 use belay_core::Role;
 
 /// The most rows one request may ask for with `limit`.
@@ -191,12 +191,8 @@ fn href(scope: &ScopeFilter, extra: &[(&str, String)]) -> String {
 }
 
 /// The web UI is always human; the list read never uses the caller's name.
-fn identity() -> Identity {
-    Identity {
-        role: Role::Human,
-        author: "web".into(),
-        session: None,
-    }
+fn identity() -> Caller {
+    crate::identity::caller(Role::Human, "web", None)
 }
 
 /// The live part of the page: rows (or an empty state) and the "show more"
@@ -412,7 +408,7 @@ pub async fn index(
         Err(e) => return WebError::new(e, "filter").into_response(),
     };
     let db = state.db.clone();
-    let role = state.identity.role_label();
+    let role = state.identity.role_label;
     let filter = scope.filter.clone();
     let result = blocking(move || {
         let conn = crate::db::open(&db)?;

@@ -1,6 +1,6 @@
 //! POST handlers for the ticket detail (`/ticket/ID/...`): the lifecycle moves,
 //! criteria and comments. Each one parses a urlencoded form, calls one
-//! `actions::*` function as the web's human Identity inside `blocking`, and
+//! `actions::*` function as the web's human Caller inside `blocking`, and
 //! answers with the refreshed `ticket` region (success) or a `WebError` naming
 //! the control that caused the failure. No SQL lives here, and nothing sweeps
 //! (docs/web-ui.md, "Ticket detail writes").
@@ -22,10 +22,10 @@ use super::state::blocking;
 use crate::actions;
 use crate::cli::{ForWho, NewStatus};
 use crate::error::{Error, Result};
-use crate::identity::Identity;
 use crate::scope;
 use crate::ticket::ListRequest;
 use crate::ticket::{self, CommitLink, EditFields, NewTicket, ParentChange, ScopeFilter};
+use belay_core::Caller;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -99,13 +99,13 @@ fn number(raw: &str, what: &str) -> Result<i64> {
         .map_err(|_| Error::Usage(format!("{raw:?} is not a {what} number")))
 }
 
-/// Run one write as the human Identity, then render the region from a fresh
+/// Run one write as the human Caller, then render the region from a fresh
 /// read so the answer shows what is in the database now.
 async fn exec(
     state: AppState,
     id: String,
     control: String,
-    f: impl FnOnce(&mut Connection, &str, &Identity) -> Result<()> + Send + 'static,
+    f: impl FnOnce(&mut Connection, &str, &Caller) -> Result<()> + Send + 'static,
 ) -> Response {
     exec_with(state, id, control, no_extra, f).await
 }
@@ -123,7 +123,7 @@ async fn exec_with(
     id: String,
     control: String,
     extra: fn(&Connection, &str) -> Result<Markup>,
-    f: impl FnOnce(&mut Connection, &str, &Identity) -> Result<()> + Send + 'static,
+    f: impl FnOnce(&mut Connection, &str, &Caller) -> Result<()> + Send + 'static,
 ) -> Response {
     let db = state.db.clone();
     let who = state.identity.clone();

@@ -4,12 +4,12 @@ use belay_core::{Render, Report, Status as Exit, Style, Warning};
 
 use crate::cli::Status;
 use crate::graph::{self, Graph};
-use crate::identity::Env;
 use crate::model::{
     DecidedResult, DecisionDetail, DecisionsResult, ListResult, NextResult, TicketDetail,
 };
 use crate::streams::{self, Streams};
 use crate::{export, import, sweep, web};
+use belay_core::Env;
 
 macro_rules! render_raw {
     ($ty:ty) => {

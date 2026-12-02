@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::cli::Status;
 use crate::error::{Error, Result};
-use crate::identity::Env;
 use crate::model::ListResult;
+use belay_core::Env;
 
 /// Fields are declared alphabetically: that is the JSON key order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

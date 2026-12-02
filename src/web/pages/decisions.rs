@@ -366,7 +366,7 @@ pub async fn index(
         Err(e) => return WebError::new(e, "decision").into_response(),
     };
     let db = state.db.clone();
-    let role = state.identity.role_label();
+    let role = state.identity.role_label;
     let filter = scope.filter.clone();
     let result = blocking(move || {
         let conn = crate::db::open(&db)?;
@@ -421,7 +421,7 @@ enum How {
     Text(String),
 }
 
-/// Answer `id` as the human Identity and reply with the replacement for
+/// Answer `id` as the human Caller and reply with the replacement for
 /// `#decision-actions`.
 async fn settle(
     state: AppState,

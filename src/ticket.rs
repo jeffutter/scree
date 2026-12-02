@@ -8,13 +8,13 @@ use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use crate::cli::{ForWho, NewStatus, Status};
 use crate::db;
 use crate::error::{Error, Result};
-use crate::identity::Identity;
 use crate::model::{
     Blocked, Blocker, BlockingDecision, Claimer, Comment, Commit, CriteriaSummary, Criterion,
     Decision, ListResult, NextResult, ProjectRef, Subtask, Ticket, TicketDetail,
 };
 use crate::project::{self, Project};
 use crate::scope::{self, Scope, ScopeSel, path_str};
+use belay_core::Caller;
 use uuid::Uuid;
 
 /// SQL for a ticket's display id; needs aliases `t` (ticket) and `p` (its
@@ -407,7 +407,7 @@ pub fn dep_add(
     conn: &mut Connection,
     id: &str,
     blocker: &str,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<TicketDetail> {
     db::write(conn, |tx| {
         let (row, b) = (resolve(tx, id)?, resolve(tx, blocker)?);
@@ -430,7 +430,7 @@ pub fn dep_rm(
     conn: &mut Connection,
     id: &str,
     blocker: &str,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<TicketDetail> {
     db::write(conn, |tx| {
         let (row, b) = (resolve(tx, id)?, resolve(tx, blocker)?);
@@ -634,7 +634,7 @@ pub enum Action {
 
 /// Move a ready ticket to active for `who`. The `status = 'ready'` guard
 /// makes a lost race a Conflict instead of a double claim.
-fn claim(tx: &Connection, row: i64, id: &str, who: &Identity) -> Result<()> {
+fn claim(tx: &Connection, row: i64, id: &str, who: &Caller) -> Result<()> {
     // The CHECK needs a non-null session whenever the ticket is
     // active; '' stands for "no session" and reads back as null.
     let n = tx.execute(
@@ -657,7 +657,7 @@ fn claim(tx: &Connection, row: i64, id: &str, who: &Identity) -> Result<()> {
 /// claim on `row` belongs to a different one: the claim was reclaimed.
 /// Callers without a session (humans, plain shells) may release or finish
 /// any ticket.
-fn require_claim(tx: &Connection, row: i64, id: &str, who: &Identity) -> Result<()> {
+fn require_claim(tx: &Connection, row: i64, id: &str, who: &Caller) -> Result<()> {
     let Some(mine) = who.session.as_deref() else {
         return Ok(());
     };
@@ -688,7 +688,7 @@ pub fn transition(
     conn: &mut Connection,
     id: &str,
     action: Action,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<TicketDetail> {
     if let Action::Abandon { reason } = &action
         && reason.trim().is_empty()
@@ -819,7 +819,7 @@ pub fn transition(
                         row,
                         who.author,
                         who.session,
-                        who.role_label(),
+                        who.role_label,
                         format!("reclaimed stale claim from {prev}")
                     ],
                 )?;
@@ -888,7 +888,7 @@ pub fn transition(
                         "INSERT INTO comments (ticket_id, author, session, role, body, created_at)
                          VALUES (?1, ?2, ?3, ?4, ?5, {NOW})"
                     ),
-                    params![row, who.author, who.session, who.role_label(), reason],
+                    params![row, who.author, who.session, who.role_label, reason],
                 )?;
                 let children: Vec<i64> = tx
                     .prepare(&format!(
@@ -911,7 +911,7 @@ pub fn transition(
                                 "INSERT INTO comments (ticket_id, author, session, role, body, created_at)
                                  VALUES (?1, ?2, ?3, ?4, ?5, {NOW})"
                             ),
-                            params![target, who.author, who.session, who.role_label(), body],
+                            params![target, who.author, who.session, who.role_label, body],
                         )?;
                     }
                     tx.execute(
@@ -996,7 +996,7 @@ fn bump_updated(tx: &Connection, row: i64) -> Result<()> {
 /// active and `who` is the claim holder (same author and session, a missing
 /// session being `''`); anyone else's change leaves the stale clock alone, so a
 /// crashed agent's ticket stays reclaimable.
-pub(crate) fn touch(tx: &Connection, row: i64, who: &Identity) -> Result<()> {
+pub(crate) fn touch(tx: &Connection, row: i64, who: &Caller) -> Result<()> {
     tx.execute(
         &format!(
             "UPDATE tickets SET updated_at = {NOW},
@@ -1017,7 +1017,7 @@ pub fn criteria_add(
     conn: &mut Connection,
     id: &str,
     text: &str,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<TicketDetail> {
     if text.trim().is_empty() {
         return Err(Error::Usage("criterion text must not be empty".into()));
@@ -1046,7 +1046,7 @@ pub fn criteria_add(
 fn on_criterion(
     conn: &mut Connection,
     target: &str,
-    who: &Identity,
+    who: &Caller,
     f: impl FnOnce(&Connection, i64, i64) -> Result<usize>,
 ) -> Result<TicketDetail> {
     let (id, n) = parse_criterion_ref(target)?;
@@ -1060,7 +1060,7 @@ fn on_criterion(
     })
 }
 
-pub fn criteria_rm(conn: &mut Connection, target: &str, who: &Identity) -> Result<TicketDetail> {
+pub fn criteria_rm(conn: &mut Connection, target: &str, who: &Caller) -> Result<TicketDetail> {
     on_criterion(conn, target, who, |tx, row, n| {
         Ok(tx.execute(
             "DELETE FROM acceptance_criteria WHERE ticket_id = ?1 AND number = ?2",
@@ -1074,7 +1074,7 @@ pub fn check(
     conn: &mut Connection,
     target: &str,
     evidence: Option<&str>,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<TicketDetail> {
     if evidence.is_some_and(|e| e.trim().is_empty()) {
         return Err(Error::Usage("evidence must not be empty".into()));
@@ -1091,7 +1091,7 @@ pub fn check(
     })
 }
 
-pub fn uncheck(conn: &mut Connection, target: &str, who: &Identity) -> Result<TicketDetail> {
+pub fn uncheck(conn: &mut Connection, target: &str, who: &Caller) -> Result<TicketDetail> {
     on_criterion(conn, target, who, |tx, row, n| {
         Ok(tx.execute(
             "UPDATE acceptance_criteria SET checked = 0, evidence = NULL,
@@ -1106,7 +1106,7 @@ pub fn comment_add(
     conn: &mut Connection,
     id: &str,
     body: &str,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<TicketDetail> {
     if body.trim().is_empty() {
         return Err(Error::Usage("comment body must not be empty".into()));
@@ -1118,7 +1118,7 @@ pub fn comment_add(
                 "INSERT INTO comments (ticket_id, author, session, role, body, created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, {NOW})"
             ),
-            params![row, who.author, who.session, who.role_label(), body],
+            params![row, who.author, who.session, who.role_label, body],
         )?;
         touch(tx, row, who)?;
         build(tx, row)
@@ -1130,7 +1130,7 @@ pub fn comment_rm(
     conn: &mut Connection,
     id: &str,
     comment_id: i64,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<TicketDetail> {
     db::write(conn, |tx| {
         let row = resolve(tx, id)?;
@@ -1175,7 +1175,7 @@ pub fn comment_edit(
     id: &str,
     comment_id: i64,
     body: &str,
-    who: &Identity,
+    who: &Caller,
     expected_updated_at: Option<&str>,
 ) -> Result<TicketDetail> {
     if body.trim().is_empty() {
@@ -1228,7 +1228,7 @@ pub enum ParentChange<'a> {
 /// its id, are kept; only the parent, the internal sibling number, the
 /// worktree and the position change, and a comment records the move. Every refusal is
 /// `Error::Refused` (exit 4) and the caller's transaction rolls back.
-fn reparent(tx: &Connection, row: i64, change: ParentChange, who: &Identity) -> Result<()> {
+fn reparent(tx: &Connection, row: i64, change: ParentChange, who: &Caller) -> Result<()> {
     let old_id = display_id(tx, row)?;
     let (project_id, old_parent, status, for_who, archived, worktree): (
         i64,
@@ -1358,7 +1358,7 @@ fn reparent(tx: &Connection, row: i64, change: ParentChange, who: &Identity) -> 
             "INSERT INTO comments (ticket_id, author, session, role, body, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, {NOW})"
         ),
-        params![row, who.author, who.session, who.role_label(), note],
+        params![row, who.author, who.session, who.role_label, note],
     )?;
     Ok(())
 }
@@ -1379,12 +1379,7 @@ fn appended(old: &str, new: &str) -> String {
     }
 }
 
-pub fn edit(
-    conn: &mut Connection,
-    id: &str,
-    f: &EditFields,
-    who: &Identity,
-) -> Result<TicketDetail> {
+pub fn edit(conn: &mut Connection, id: &str, f: &EditFields, who: &Caller) -> Result<TicketDetail> {
     if f.title.is_none()
         && f.description.is_none()
         && f.plan.is_none()
@@ -1675,7 +1670,7 @@ pub fn list(
     conn: &Connection,
     cwd: &Path,
     a: &ListRequest,
-    identity: &Identity,
+    identity: &Caller,
 ) -> Result<ListResult> {
     let scope = resolve_where(conn, cwd, &a.scope)?;
     list_where(conn, scope.as_ref(), a, identity)
@@ -1688,7 +1683,7 @@ pub fn list_in(
     conn: &Connection,
     filter: &ScopeFilter,
     a: &ListRequest,
-    identity: &Identity,
+    identity: &Caller,
 ) -> Result<ListResult> {
     let scope = resolve_filter(conn, filter)?;
     list_where(conn, Some(&scope), a, identity)
@@ -1698,7 +1693,7 @@ fn list_where(
     conn: &Connection,
     scope: Option<&Where>,
     a: &ListRequest,
-    identity: &Identity,
+    identity: &Caller,
 ) -> Result<ListResult> {
     let Some((conds, args)) = list_conds(conn, scope, a, identity)? else {
         return Ok(ListResult { tickets: vec![] });
@@ -1717,7 +1712,7 @@ pub fn count_in(
     conn: &Connection,
     filter: &ScopeFilter,
     a: &ListRequest,
-    identity: &Identity,
+    identity: &Caller,
 ) -> Result<u64> {
     let scope = resolve_filter(conn, filter)?;
     let Some((conds, args)) = list_conds(conn, Some(&scope), a, identity)? else {
@@ -1746,7 +1741,7 @@ fn list_conds(
     conn: &Connection,
     scope: Option<&Where>,
     a: &ListRequest,
-    identity: &Identity,
+    identity: &Caller,
 ) -> Result<Option<(Vec<String>, Vec<Sql>)>> {
     let Some((mut conds, mut args)) = scope.map(where_conds) else {
         return Ok(None);
@@ -1808,7 +1803,7 @@ fn list_conds(
     Ok(Some((conds, args)))
 }
 
-fn role_default(who: &Identity) -> ForWho {
+fn role_default(who: &Caller) -> ForWho {
     match who.role {
         belay_core::Role::Agent => ForWho::Agent,
         belay_core::Role::Human => ForWho::Human,
@@ -1855,7 +1850,7 @@ fn count(conn: &Connection, conds: &[String], args: Vec<Sql>) -> Result<i64> {
 /// counts Available human tickets an agent is not shown; `blocked_pending`
 /// (only when nothing is Available) counts tickets held back by a blocker
 /// alone.
-pub fn next(conn: &Connection, cwd: &Path, a: &NextRequest, who: &Identity) -> Result<NextResult> {
+pub fn next(conn: &Connection, cwd: &Path, a: &NextRequest, who: &Caller) -> Result<NextResult> {
     let scope = resolve_where(conn, cwd, &a.scope)?;
     next_where(conn, scope.as_ref(), a, who)
 }
@@ -1865,7 +1860,7 @@ pub fn next_in(
     conn: &Connection,
     filter: &ScopeFilter,
     a: &NextRequest,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<NextResult> {
     let scope = resolve_filter(conn, filter)?;
     next_where(conn, Some(&scope), a, who)
@@ -1875,7 +1870,7 @@ fn next_where(
     conn: &Connection,
     scope: Option<&Where>,
     a: &NextRequest,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<NextResult> {
     let for_who = a.for_who.unwrap_or_else(|| role_default(who));
     let pool = |w: ForWho, blocked: bool| scope.map(|s| pool_conds_where(s, w, blocked));
@@ -1920,7 +1915,7 @@ pub fn start_next(
     cwd: &Path,
     scope: &ScopeSel,
     for_who: Option<ForWho>,
-    who: &Identity,
+    who: &Caller,
 ) -> Result<TicketDetail> {
     let for_who = for_who.unwrap_or_else(|| role_default(who));
     if who.role == belay_core::Role::Agent && for_who == ForWho::Human {

@@ -20,7 +20,6 @@ use rusqlite::Connection;
 use crate::cli::{ForWho, Status};
 use crate::error::{Error, Result};
 use crate::graph::{self, Graph};
-use crate::identity::Identity;
 use crate::ticket::ListRequest;
 use crate::ticket::{self, ScopeFilter};
 use crate::web::AppState;
@@ -30,6 +29,7 @@ use crate::web::state::blocking;
 use crate::web::view::graph_svg::{self, State as NodeState};
 use crate::web::view::layout::{self, PageCtx, Route};
 use crate::web::view::{self, components, picker};
+use belay_core::Caller;
 use belay_core::Role;
 
 /// The most nodes the page draws.
@@ -108,12 +108,8 @@ fn href(scope: &ScopeFilter, extra: &[(&str, String)]) -> String {
 }
 
 /// The web UI is always human.
-fn identity() -> Identity {
-    Identity {
-        role: Role::Human,
-        author: "web".into(),
-        session: None,
-    }
+fn identity() -> Caller {
+    crate::identity::caller(Role::Human, "web", None)
 }
 
 fn ticket_link(id: &str) -> Markup {
@@ -269,7 +265,7 @@ pub async fn page(
         Err(e) => return WebError::new(e, "graph").into_response(),
     };
     let db = state.db.clone();
-    let role = state.identity.role_label();
+    let role = state.identity.role_label;
     let filter = scope.filter.clone();
     let result = blocking(move || {
         let conn = crate::db::open(&db)?;

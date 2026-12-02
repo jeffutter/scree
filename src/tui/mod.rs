@@ -22,7 +22,7 @@ use ratatui::crossterm::event;
 use rusqlite::Connection;
 
 use crate::error::{Error, Result};
-use crate::identity::{Env, Identity};
+use belay_core::{Caller, Env};
 use state::{Effect, Event, State, update};
 
 /// Refuse before anything touches the terminal or the database.
@@ -48,13 +48,13 @@ pub fn run(
     cwd: &Path,
     scope: crate::scope::Scope,
     project_root: Option<&Path>,
-    identity: &Identity,
+    identity: &Caller,
     env: &Env,
 ) -> Result<()> {
     let changes = spawn_watcher(db_path)?;
     let mut state = State::starting_in(
         scope,
-        format!("{}/{}", identity.role_label(), identity.author),
+        format!("{}/{}", identity.role_label, identity.author),
         theme::Theme::from_env(env),
     );
     let _guard = terminal::Guard::enter().map_err(terminal_err)?;

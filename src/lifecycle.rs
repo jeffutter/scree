@@ -16,16 +16,16 @@ use rusqlite::Connection;
 
 use crate::cli::{ForWho, NewStatus};
 use crate::error::{Error, Result};
-use crate::identity::{Env, Identity};
 use crate::model::{ListResult, NextResult, TicketDetail};
 use crate::scope::{self, ScopeSel};
 use crate::sweep;
 use crate::ticket::{self, ListRequest, NextRequest};
+use belay_core::{Caller, Env};
 
 /// What a call acts with. The caller reads the process (identity, environment,
 /// working directory, global `--project`) once and passes it here.
 pub struct Ctx<'a> {
-    pub identity: &'a Identity,
+    pub identity: &'a Caller,
     pub env: &'a Env,
     /// The caller's directory.
     pub cwd: &'a Path,

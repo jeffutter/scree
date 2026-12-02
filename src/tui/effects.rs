@@ -10,10 +10,10 @@ use super::state::{Effect, Event, Lifecycle, LoadSpec, ScopeMode, TextField};
 use crate::actions;
 use crate::cli::Status;
 use crate::decision;
-use crate::identity::{Env, Identity};
 use crate::scope::ScopeSel;
 use crate::ticket;
 use crate::ticket::ListRequest;
+use belay_core::{Caller, Env};
 
 /// The ScopeSel a mode reads with: Worktree is the CLI default (the cwd's
 /// Worktree), Project widens to every Worktree of the cwd's Project. With a
@@ -52,7 +52,7 @@ pub fn run_effect(
     conn: &mut Connection,
     cwd: &Path,
     project_root: Option<&Path>,
-    identity: &Identity,
+    identity: &Caller,
     effect: Effect,
 ) -> Event {
     match effect {
@@ -194,7 +194,7 @@ pub fn apply_external(
     field: TextField,
     seed: &str,
     edited: &str,
-    identity: &Identity,
+    identity: &Caller,
 ) -> Result<String, String> {
     let edited = if seed.ends_with('\n') {
         edited
@@ -238,7 +238,7 @@ pub fn external_edit(
     conn: &mut Connection,
     id: &str,
     field: TextField,
-    identity: &Identity,
+    identity: &Caller,
     run: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<String, String> {
     let detail = ticket::show(conn, id).map_err(|e| e.detail())?;
@@ -267,7 +267,7 @@ fn transition(
     conn: &mut Connection,
     id: &str,
     action: Lifecycle,
-    identity: &Identity,
+    identity: &Caller,
 ) -> Result<String, String> {
     // The CLI sweeps closed Worktrees before `start`; the TUI sweeps once at
     // launch (src/lib.rs) and skips it per action.
@@ -418,11 +418,7 @@ mod tests {
         let opts = ["a".to_string(), "b".to_string()];
         decision::add(&mut conn, &t, "Which?", &opts, Some(2), &agent()).unwrap();
         decision::add(&mut conn, &t, "Other?", &[], None, &agent()).unwrap();
-        let human = Identity {
-            role: Role::Human,
-            author: "pat".into(),
-            session: None,
-        };
+        let human = crate::identity::caller(Role::Human, "pat", None);
         let load = |conn: &mut Connection| {
             let Event::DecisionsLoaded(Ok(d)) = run_effect(
                 conn,
@@ -530,11 +526,7 @@ mod tests {
         };
         let a = add(&mut conn, "a", "alpha text", None);
         let b = add(&mut conn, "b", "beta text", Some(&a));
-        let who = Identity {
-            role: Role::Agent,
-            author: "a".into(),
-            session: None,
-        };
+        let who = crate::identity::caller(Role::Agent, "a", None);
         let Event::DescriptionsLoaded(Ok(m)) =
             run_effect(&mut conn, dir.path(), None, &who, Effect::LoadDescriptions)
         else {
@@ -575,11 +567,7 @@ mod tests {
             [],
         )
         .unwrap();
-        let who = Identity {
-            role: Role::Agent,
-            author: "a".into(),
-            session: None,
-        };
+        let who = crate::identity::caller(Role::Agent, "a", None);
         let spec = LoadSpec {
             mode: ScopeMode::AllProjects,
             show_archived: false,
@@ -615,11 +603,7 @@ mod tests {
             },
         )
         .unwrap();
-        let who = Identity {
-            role: Role::Agent,
-            author: "a".into(),
-            session: None,
-        };
+        let who = crate::identity::caller(Role::Agent, "a", None);
         ticket::comment_add(&mut conn, &t.ticket.id, "hello", &who).unwrap();
         let Event::DetailLoaded(Ok(d)) = run_effect(
             &mut conn,
@@ -644,12 +628,8 @@ mod tests {
         };
     }
 
-    fn agent() -> Identity {
-        Identity {
-            role: Role::Agent,
-            author: "a".into(),
-            session: Some("s".into()),
-        }
+    fn agent() -> Caller {
+        crate::identity::caller(Role::Agent, "a", Some("s"))
     }
 
     fn add(
@@ -763,11 +743,7 @@ mod tests {
             &mut conn,
             &l,
             ticket::Action::Start,
-            &Identity {
-                role: Role::Agent,
-                author: "other".into(),
-                session: Some("o".into()),
-            },
+            &crate::identity::caller(Role::Agent, "other", Some("o")),
         )
         .unwrap();
         let e = act(&mut conn, &l, Lifecycle::Start).unwrap_err();
@@ -897,11 +873,7 @@ mod tests {
     }
 
     fn run(conn: &mut Connection, eff: Effect) -> Result<String, String> {
-        let human = Identity {
-            role: Role::Human,
-            author: "human".into(),
-            session: None,
-        };
+        let human = crate::identity::caller(Role::Human, "human", None);
         let Event::ActionDone(r) = run_effect(conn, Path::new("/"), None, &human, eff) else {
             panic!("not ActionDone");
         };

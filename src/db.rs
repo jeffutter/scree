@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, Transaction};
@@ -23,16 +23,6 @@ const DATABASE: belay_sqlite::Database = belay_sqlite::Database {
     migrations: MIGRATIONS,
     setup: register_uuid_v7,
 };
-
-/// Pick the database path from the real environment: flag, then `SCREE_DB`,
-/// then `$XDG_DATA_HOME`, then `$HOME/.local/share`.
-pub fn resolve_path_from_env(flag: Option<PathBuf>) -> Result<PathBuf> {
-    Ok(belay_sqlite::resolve_path(
-        &crate::TOOL,
-        flag.as_deref(),
-        &belay_cli::env_from_process(),
-    )?)
-}
 
 /// Open (creating the parent directory and file if needed), configure and
 /// migrate the database. A database newer than this binary is refused before
@@ -67,6 +57,7 @@ pub fn write<T>(conn: &mut Connection, f: impl FnOnce(&Transaction) -> Result<T>
 mod tests {
     use super::*;
     use rusqlite::types::Value;
+    use std::path::PathBuf;
 
     fn temp_db() -> (tempfile::TempDir, PathBuf) {
         let dir = tempfile::tempdir().unwrap();

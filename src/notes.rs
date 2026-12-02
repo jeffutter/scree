@@ -8,15 +8,15 @@
 use rusqlite::Connection;
 
 use crate::error::Result;
-use crate::identity::Identity;
 use crate::model::TicketDetail;
 use crate::ticket;
+use belay_core::Caller;
 
 /// `id` becomes blocked by `blocker`. Refused for a self edge, another
 /// Project or a cycle.
 pub fn dep_add(
     conn: &mut Connection,
-    who: &Identity,
+    who: &Caller,
     id: &str,
     blocker: &str,
 ) -> Result<TicketDetail> {
@@ -25,7 +25,7 @@ pub fn dep_add(
 
 pub fn dep_rm(
     conn: &mut Connection,
-    who: &Identity,
+    who: &Caller,
     id: &str,
     blocker: &str,
 ) -> Result<TicketDetail> {
@@ -34,7 +34,7 @@ pub fn dep_rm(
 
 pub fn criteria_add(
     conn: &mut Connection,
-    who: &Identity,
+    who: &Caller,
     id: &str,
     text: &str,
 ) -> Result<TicketDetail> {
@@ -42,26 +42,26 @@ pub fn criteria_add(
 }
 
 /// `target` is `<ticket>#<n>`.
-pub fn criteria_rm(conn: &mut Connection, who: &Identity, target: &str) -> Result<TicketDetail> {
+pub fn criteria_rm(conn: &mut Connection, who: &Caller, target: &str) -> Result<TicketDetail> {
     ticket::criteria_rm(conn, target, who)
 }
 
 pub fn check(
     conn: &mut Connection,
-    who: &Identity,
+    who: &Caller,
     target: &str,
     evidence: Option<&str>,
 ) -> Result<TicketDetail> {
     ticket::check(conn, target, evidence, who)
 }
 
-pub fn uncheck(conn: &mut Connection, who: &Identity, target: &str) -> Result<TicketDetail> {
+pub fn uncheck(conn: &mut Connection, who: &Caller, target: &str) -> Result<TicketDetail> {
     ticket::uncheck(conn, target, who)
 }
 
 pub fn comment_add(
     conn: &mut Connection,
-    who: &Identity,
+    who: &Caller,
     id: &str,
     body: &str,
 ) -> Result<TicketDetail> {
@@ -70,7 +70,7 @@ pub fn comment_add(
 
 pub fn comment_rm(
     conn: &mut Connection,
-    who: &Identity,
+    who: &Caller,
     id: &str,
     comment_id: i64,
 ) -> Result<TicketDetail> {
@@ -79,7 +79,7 @@ pub fn comment_rm(
 
 pub fn comment_edit(
     conn: &mut Connection,
-    who: &Identity,
+    who: &Caller,
     id: &str,
     comment_id: i64,
     body: &str,

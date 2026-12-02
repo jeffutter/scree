@@ -312,7 +312,7 @@ pub async fn index(
         Err(e) => return WebError::new(e, "ledger").into_response(),
     };
     let db = state.db.clone();
-    let role = state.identity.role_label();
+    let role = state.identity.role_label;
     let filter = scope.filter.clone();
     let result = blocking(move || {
         let conn = crate::db::open(&db)?;

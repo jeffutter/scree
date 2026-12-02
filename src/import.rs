@@ -20,10 +20,10 @@ use crate::db;
 use crate::decision;
 use crate::error::{Error, Result};
 use crate::export::{Decision, ExportFile, FORMAT_VERSION, Ticket};
-use crate::identity::Identity;
 use crate::project;
 use crate::scope::{self, Scope, path_str};
 use crate::ticket::{self, NOW};
+use belay_core::Caller;
 
 /// What an import did. Ids are display ids; `source_id` is the one in the file.
 #[derive(Debug, Default, Serialize)]
@@ -246,7 +246,7 @@ pub fn import(
     conn: &mut Connection,
     cwd: &Path,
     project_flag: Option<&Path>,
-    who: &Identity,
+    who: &Caller,
     file: &ExportFile,
 ) -> Result<Report> {
     let root = match scope::for_write(cwd, project_flag)? {
@@ -288,7 +288,7 @@ struct Row {
 /// The state of one import, inside its transaction.
 struct Import<'a> {
     tx: &'a Transaction<'a>,
-    who: &'a Identity,
+    who: &'a Caller,
     /// The target's root checkout; `None` is the `LOCAL` Project.
     root: Option<&'a str>,
     /// The target Project's row, `None` until something needs it to exist.
@@ -374,7 +374,7 @@ impl<'a> Import<'a> {
                 ticket,
                 self.who.author,
                 self.who.session,
-                self.who.role_label(),
+                self.who.role_label,
                 body
             ],
         )?;

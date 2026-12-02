@@ -839,11 +839,7 @@ fn scope_filter_matches_cli_scope() {
     );
 
     let conn = scree::db::open(&e.db()).unwrap();
-    let who = scree::identity::Identity {
-        role: belay_core::Role::Agent,
-        author: "agent".into(),
-        session: None,
-    };
+    let who = scree::identity::caller(belay_core::Role::Agent, "agent", None);
     let key = |k: &str| k.to_string();
     let wt = |k: &str, p: &Path| F::Worktree {
         key: key(k),
@@ -963,11 +959,7 @@ fn list_search_matches_id_title_description() {
     add(&beta, "beta needle", "plain");
 
     let conn = scree::db::open(&e.db()).unwrap();
-    let who = scree::identity::Identity {
-        role: belay_core::Role::Agent,
-        author: "agent".into(),
-        session: None,
-    };
+    let who = scree::identity::caller(belay_core::Role::Agent, "agent", None);
     let titles = |filter: &F, search: Option<&str>, status: Vec<scree::cli::Status>| {
         let a = scree::ticket::ListRequest {
             search: search.map(String::from),
@@ -1012,11 +1004,7 @@ fn count_in_equals_unlimited_list() {
     let e = Env::new();
     let W3 { wt1, .. } = w3_fixture(&e);
     let conn = scree::db::open(&e.db()).unwrap();
-    let who = scree::identity::Identity {
-        role: belay_core::Role::Agent,
-        author: "agent".into(),
-        session: None,
-    };
+    let who = scree::identity::caller(belay_core::Role::Agent, "agent", None);
     let wt = |k: &str, p: Option<&Path>| F::Worktree {
         key: k.into(),
         path: p.map(|p| p.to_str().unwrap().to_string()),

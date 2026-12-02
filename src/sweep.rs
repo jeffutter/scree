@@ -15,10 +15,10 @@ use serde_json::{Value, json};
 use crate::cli::Status;
 use crate::db;
 use crate::error::Result;
-use crate::identity::Env;
 use crate::project;
 use crate::scope::ScopeSel;
 use crate::scope::{self, Scope, path_str};
+use belay_core::Env;
 
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
 

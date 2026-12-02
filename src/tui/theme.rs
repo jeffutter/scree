@@ -3,8 +3,8 @@
 
 use ratatui::style::{Color, Modifier, Style};
 
-use crate::identity::Env;
 use crate::output;
+use belay_core::Env;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Theme {
