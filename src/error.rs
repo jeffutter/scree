@@ -42,23 +42,9 @@ pub enum Error {
     #[error("{0}")]
     Other(String),
     /// A long text argument could not be read from the command line, a file
-    /// or stdin. `field` names the argument; belay's text types give the cause.
-    #[error("{field}")]
-    Text {
-        field: &'static str,
-        source: belay_cli::TextError,
-    },
-}
-
-/// Names the argument a [`belay_cli::TextError`] came from.
-pub trait TextField<T> {
-    fn field(self, field: &'static str) -> Result<T>;
-}
-
-impl<T> TextField<T> for std::result::Result<T, belay_cli::TextError> {
-    fn field(self, field: &'static str) -> Result<T> {
-        self.map_err(|source| Error::Text { field, source })
-    }
+    /// or stdin (belay-cli); the text names the argument.
+    #[error(transparent)]
+    Text(#[from] belay_cli::TextError),
 }
 
 impl Error {
@@ -82,7 +68,7 @@ impl Categorize for Error {
     fn category(&self) -> Category {
         match self {
             Error::Other(_) => Category::Failure,
-            Error::Text { source, .. } => source.category(),
+            Error::Text(e) => e.category(),
             Error::Usage(_) => Category::Usage,
             Error::NotFound(_) => Category::NotFound,
             Error::Refused(_) => Category::Refused,

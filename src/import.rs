@@ -21,9 +21,10 @@ use crate::decision;
 use crate::error::{Error, Result};
 use crate::export::{Decision, ExportFile, FORMAT_VERSION, Ticket};
 use crate::project;
-use crate::scope::{self, Scope, path_str};
+use crate::scope::{self, path_str};
 use crate::ticket::{self, NOW};
 use belay_core::Caller;
+use belay_git::Scope;
 
 /// What an import did. Ids are display ids; `source_id` is the one in the file.
 #[derive(Debug, Default, Serialize)]
@@ -250,7 +251,7 @@ pub fn import(
     file: &ExportFile,
 ) -> Result<Report> {
     let root = match scope::for_write(cwd, project_flag)? {
-        Scope::Unscoped => None,
+        Scope::None => None,
         Scope::Checkout { root } | Scope::Worktree { root, .. } => Some(path_str(&root)?),
     };
     db::write(conn, |tx| {

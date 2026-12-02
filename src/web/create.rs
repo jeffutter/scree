@@ -5,8 +5,8 @@ use rusqlite::Connection;
 use crate::error::{Error, Result};
 use crate::model::TicketDetail;
 use crate::project;
-use crate::scope::Scope;
 use crate::ticket::{self, NewTicket};
+use belay_git::Scope;
 
 /// Create a ticket in a Project and Worktree picked from
 /// [`project::list_with_counts`], not from a cwd.

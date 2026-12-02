@@ -46,7 +46,7 @@ pub fn run(
     conn: &mut Connection,
     db_path: &Path,
     cwd: &Path,
-    scope: crate::scope::Scope,
+    scope: belay_git::Scope,
     project_root: Option<&Path>,
     identity: &Caller,
     env: &Env,

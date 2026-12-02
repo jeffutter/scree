@@ -9,7 +9,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Widget};
 
 use super::theme::Theme;
-use crate::scope::Scope;
+use belay_git::Scope;
 
 const SEP: &str = " | ";
 
@@ -165,7 +165,7 @@ pub fn scope_label(scope: &Scope) -> String {
     match scope {
         Scope::Worktree { worktree, .. } => format!("Worktree {}", name(worktree)),
         Scope::Checkout { root } => format!("Project {}", name(root)),
-        Scope::Unscoped => "all Projects".to_string(),
+        Scope::None => "all Projects".to_string(),
     }
 }
 
@@ -422,7 +422,7 @@ mod tests {
     fn header_per_scope() {
         let theme = Theme::default();
         let scopes = [
-            Scope::Unscoped,
+            Scope::None,
             Scope::Checkout {
                 root: PathBuf::from("/src/scree"),
             },
@@ -450,7 +450,7 @@ mod tests {
         let mut t = Terminal::new(TestBackend::new(60, 1)).unwrap();
         t.draw(|f| {
             let a = f.area();
-            render_header(f.buffer_mut(), a, &Scope::Unscoped, "agent/x", 0, &theme)
+            render_header(f.buffer_mut(), a, &Scope::None, "agent/x", 0, &theme)
         })
         .unwrap();
         insta::assert_snapshot!("header_ascii", dump(&t));

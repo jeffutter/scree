@@ -22,7 +22,6 @@ use super::state::blocking;
 use crate::actions;
 use crate::cli::{ForWho, NewStatus};
 use crate::error::{Error, Result};
-use crate::scope;
 use crate::ticket::ListRequest;
 use crate::ticket::{self, CommitLink, EditFields, NewTicket, ParentChange, ScopeFilter};
 use belay_core::Caller;
@@ -177,7 +176,7 @@ fn resolve_links(conn: &Connection, id: &str, revs: &str) -> Result<Vec<CommitLi
     }
     revs.into_iter()
         .map(|rev| {
-            scope::resolve_commit(&dir, rev)
+            belay_git::resolve_commit(&dir, rev)?
                 .map(|sha| CommitLink { sha, branch: None })
                 .ok_or_else(|| Error::Usage(format!("{rev} is not a commit in this repository")))
         })
@@ -606,7 +605,7 @@ async fn subtask_add(
             // named and the server's cwd is never read.
             ticket::add(
                 c,
-                &scope::Scope::Unscoped,
+                &belay_git::Scope::None,
                 &NewTicket {
                     title: &title,
                     description: &description,

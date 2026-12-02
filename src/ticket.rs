@@ -13,8 +13,9 @@ use crate::model::{
     Decision, ListResult, NextResult, ProjectRef, Subtask, Ticket, TicketDetail,
 };
 use crate::project::{self, Project};
-use crate::scope::{self, Scope, ScopeSel, path_str};
+use crate::scope::{self, ScopeSel, path_str};
 use belay_core::Caller;
+use belay_git::Scope;
 use uuid::Uuid;
 
 /// SQL for a ticket's display id; needs aliases `t` (ticket) and `p` (its
@@ -224,7 +225,7 @@ pub fn add(conn: &mut Connection, scope: &Scope, t: &NewTicket) -> Result<Ticket
             (project_id, Some(prow), number, worktree, label)
         } else {
             let (project, worktree) = match scope {
-                Scope::Unscoped => {
+                Scope::None => {
                     if t.key.is_some() {
                         return Err(Error::Usage(
                             "--key applies to a repository Project, not LOCAL tickets".into(),
@@ -1532,7 +1533,7 @@ fn resolve_where(conn: &Connection, cwd: &Path, a: &ScopeSel) -> Result<Option<W
         let full = cwd.join(p);
         let found = match scope::detect(&full)? {
             Scope::Checkout { root } | Scope::Worktree { root, .. } => root_project(conn, &root)?,
-            Scope::Unscoped => project::find_by_path(conn, &full)?,
+            Scope::None => project::find_by_path(conn, &full)?,
         };
         return match found {
             Some(pr) => Ok(Some(Where::Project(pr.id))),
@@ -1540,7 +1541,7 @@ fn resolve_where(conn: &Connection, cwd: &Path, a: &ScopeSel) -> Result<Option<W
         };
     }
     let (project, worktree) = match scope::detect(cwd)? {
-        Scope::Unscoped => (Some(project::local(conn)?), None),
+        Scope::None => (Some(project::local(conn)?), None),
         Scope::Checkout { root } => (root_project(conn, &root)?, None),
         Scope::Worktree { root, worktree } => {
             (root_project(conn, &root)?, Some(path_str(&worktree)?))
@@ -2121,7 +2122,7 @@ pub fn move_tree(conn: &mut Connection, id: &str, target: MoveTarget) -> Result<
             MoveTarget::Root => None,
             MoveTarget::Worktree(path) => {
                 let (root, worktree) = match scope::detect(path)? {
-                    Scope::Unscoped => {
+                    Scope::None => {
                         return Err(Error::Refused(format!(
                             "{} is not inside a git repository",
                             path.display()

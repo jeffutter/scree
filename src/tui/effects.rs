@@ -293,9 +293,9 @@ fn transition(
 mod tests {
     use super::*;
     use crate::cli::{ForWho, NewStatus};
-    use crate::scope::Scope;
     use crate::ticket::NewTicket;
     use belay_core::Role;
+    use belay_git::Scope;
 
     #[test]
     fn scope_args_per_mode() {
@@ -399,7 +399,7 @@ mod tests {
         let mut conn = crate::db::open(&dir.path().join("t.db")).unwrap();
         let t = ticket::add(
             &mut conn,
-            &Scope::Unscoped,
+            &Scope::None,
             &NewTicket {
                 title: "t",
                 description: "",
@@ -507,7 +507,7 @@ mod tests {
         let add = |conn: &mut Connection, title: &str, description: &str, parent: Option<&str>| {
             ticket::add(
                 conn,
-                &Scope::Unscoped,
+                &Scope::None,
                 &NewTicket {
                     title,
                     description,
@@ -545,7 +545,7 @@ mod tests {
             let title = format!("t{i}");
             ticket::add(
                 &mut conn,
-                &Scope::Unscoped,
+                &Scope::None,
                 &NewTicket {
                     title: &title,
                     description: "",
@@ -589,7 +589,7 @@ mod tests {
         let mut conn = crate::db::open(&dir.path().join("t.db")).unwrap();
         let t = ticket::add(
             &mut conn,
-            &Scope::Unscoped,
+            &Scope::None,
             &NewTicket {
                 title: "x",
                 description: "desc",
@@ -640,7 +640,7 @@ mod tests {
     ) -> String {
         ticket::add(
             conn,
-            &Scope::Unscoped,
+            &Scope::None,
             &NewTicket {
                 title: "t",
                 description: "",
@@ -756,7 +756,7 @@ mod tests {
     fn add_titled(conn: &mut Connection, desc: &str, plan: &str) -> String {
         ticket::add(
             conn,
-            &Scope::Unscoped,
+            &Scope::None,
             &NewTicket {
                 title: "old",
                 description: desc,
@@ -1007,7 +1007,7 @@ mod tests {
     fn add_ticket(conn: &mut Connection, title: &str, key: Option<&str>) -> String {
         ticket::add(
             conn,
-            &Scope::Unscoped,
+            &Scope::None,
             &NewTicket {
                 title,
                 description: "",

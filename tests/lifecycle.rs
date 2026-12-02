@@ -304,28 +304,28 @@ fn empty_stdin_is_refused() {
     // edit --description -
     let (code, err) = e.stdin_result(&["edit", &id, "--description", "-"], "");
     assert_eq!(code, 2, "{err}");
-    assert!(err.contains("--description"), "should name flag: {err}");
+    assert!(err.contains("description"), "should name flag: {err}");
     assert!(err.contains("the input is empty"), "{err}");
 
     // edit --plan -
     let (code, err) = e.stdin_result(&["edit", &id, "--plan", "-"], "");
     assert_eq!(code, 2, "{err}");
-    assert!(err.contains("--plan"), "should name flag: {err}");
+    assert!(err.contains("plan"), "should name flag: {err}");
 
     // comment add ID -
     let (code, err) = e.stdin_result(&["comment", "add", &id, "-"], "");
     assert_eq!(code, 2, "{err}");
-    assert!(err.contains("comment body"), "should name arg: {err}");
+    assert!(err.contains("body"), "should name arg: {err}");
 
     // abandon ID -
     let (code, err) = e.stdin_result(&["abandon", &id, "-"], "");
     assert_eq!(code, 2, "{err}");
-    assert!(err.contains("abandon reason"), "should name arg: {err}");
+    assert!(err.contains("reason"), "should name arg: {err}");
 
     // check REF --evidence -
     let (code, err) = e.stdin_result(&["check", &format!("{id}#1"), "--evidence", "-"], "");
     assert_eq!(code, 2, "{err}");
-    assert!(err.contains("--evidence"), "should name flag: {err}");
+    assert!(err.contains("evidence"), "should name flag: {err}");
 
     // After all five failures the ticket is byte-identical with updated_at unchanged.
     let after = e.ok(&["show", &id]);
@@ -342,7 +342,7 @@ fn empty_stdin_is_refused() {
         "",
     );
     assert_eq!(code, 2, "{err}");
-    assert!(err.contains("--description"), "should name flag: {err}");
+    assert!(err.contains("description"), "should name flag: {err}");
     let count_after = e.ok(&["list"])["tickets"].as_array().unwrap().len();
     assert_eq!(count_after, count_before, "no ticket should be created");
 }
@@ -426,7 +426,7 @@ fn bare_dash_title_and_criterion_read_stdin() {
     // An empty read is a usage error naming the argument, and adds nothing.
     let (code, err) = e.stdin_result(&["--role", "human", "criteria", "add", &id, "-"], "");
     assert_eq!(code, 2, "{err}");
-    assert!(err.contains("criterion text"), "{err}");
+    assert!(err.contains("criterion"), "{err}");
     let (code, err) = e.stdin_result(&["--role", "human", "add", "-"], "");
     assert_eq!(code, 2, "{err}");
     assert!(err.contains("title"), "{err}");
@@ -471,7 +471,7 @@ fn unreadable_stdin_is_not_a_database_error() {
     let check = |out: std::process::Output, what: &str, code: i32, name: &str| {
         let err = String::from_utf8_lossy(&out.stderr).to_string();
         assert_eq!(out.status.code(), Some(code), "{what}: {err}");
-        assert!(err.contains("--description"), "{what}: {err}");
+        assert!(err.contains("description"), "{what}: {err}");
         assert!(
             err.contains(&format!("\"code\":\"{name}\"")),
             "{what}: {err}"

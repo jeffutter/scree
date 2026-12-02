@@ -974,7 +974,7 @@ mod tests {
     fn add(c: &mut Connection, title: &str, desc: &str, plan: &str, crit: &[String]) -> String {
         let t = ticket::add(
             c,
-            &crate::scope::Scope::Unscoped,
+            &belay_git::Scope::None,
             &NewTicket {
                 title,
                 description: desc,

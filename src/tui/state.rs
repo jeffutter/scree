@@ -12,7 +12,7 @@ use super::theme::Theme;
 use super::widgets::{Prompt, PromptOutcome};
 use crate::cli::Status;
 use crate::model::{OpenDecision, Ticket, TicketDetail};
-use crate::scope::Scope;
+use belay_git::Scope;
 
 /// Board columns, left to right. Derived from [`Status::ALL`], so the board
 /// cannot show a column the domain does not have.
@@ -35,7 +35,7 @@ impl ScopeMode {
         match scope {
             Scope::Worktree { .. } => ScopeMode::Worktree,
             Scope::Checkout { .. } => ScopeMode::Project,
-            Scope::Unscoped => ScopeMode::AllProjects,
+            Scope::None => ScopeMode::AllProjects,
         }
     }
 
@@ -46,7 +46,7 @@ impl ScopeMode {
         if matches!(scope, Scope::Worktree { .. }) {
             v.push(ScopeMode::Worktree);
         }
-        if !matches!(scope, Scope::Unscoped) {
+        if !matches!(scope, Scope::None) {
             v.push(ScopeMode::Project);
         }
         v.push(ScopeMode::AllProjects);
@@ -403,7 +403,7 @@ impl Default for State {
         State {
             should_quit: false,
             who: String::new(),
-            scope: Scope::Unscoped,
+            scope: Scope::None,
             mode: ScopeMode::AllProjects,
             theme: Theme::default(),
             tickets: vec![],
@@ -499,7 +499,7 @@ impl State {
     /// The scope the header names: the started scope narrowed or widened to `mode`.
     pub fn display_scope(&self) -> Scope {
         match (self.mode, &self.scope) {
-            (ScopeMode::AllProjects, _) | (_, Scope::Unscoped) => Scope::Unscoped,
+            (ScopeMode::AllProjects, _) | (_, Scope::None) => Scope::None,
             (ScopeMode::Project, Scope::Checkout { root } | Scope::Worktree { root, .. }) => {
                 Scope::Checkout { root: root.clone() }
             }
@@ -1996,7 +1996,7 @@ mod tests {
         );
         update(&mut s, press('s'));
         assert_eq!(s.mode, ScopeMode::AllProjects);
-        assert_eq!(s.display_scope(), Scope::Unscoped);
+        assert_eq!(s.display_scope(), Scope::None);
         update(&mut s, press('s'));
         assert_eq!(s.mode, ScopeMode::Worktree);
     }
@@ -2013,7 +2013,7 @@ mod tests {
         update(&mut s, press('s'));
         assert_eq!(s.mode, ScopeMode::Project);
 
-        let mut s = State::starting_in(Scope::Unscoped, String::new(), Theme::default());
+        let mut s = State::starting_in(Scope::None, String::new(), Theme::default());
         assert_eq!(s.mode, ScopeMode::AllProjects);
         assert!(update(&mut s, press('s')).is_empty());
         assert_eq!(s.mode, ScopeMode::AllProjects);

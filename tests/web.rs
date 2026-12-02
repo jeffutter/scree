@@ -940,7 +940,7 @@ fn bulk(e: &Env, n: usize) {
     let mut c = conn(e);
     for i in 0..n {
         let title = format!("Bulk {i}");
-        scree::ticket::add(&mut c, &scree::scope::Scope::Unscoped, &new(&title)).unwrap();
+        scree::ticket::add(&mut c, &belay_git::Scope::None, &new(&title)).unwrap();
     }
 }
 
@@ -2009,7 +2009,7 @@ fn blocker_search_caps_at_twenty_rows_and_says_so() {
         for i in 0..30 {
             scree::ticket::add(
                 &mut c,
-                &scree::scope::Scope::Unscoped,
+                &belay_git::Scope::None,
                 &new(&format!("Candidate {i}")),
             )
             .unwrap();
@@ -3336,7 +3336,7 @@ fn graph_bulk(e: &Env, n: usize, fan: usize) -> Vec<String> {
         };
         let t = scree::ticket::add(
             &mut c,
-            &scree::scope::Scope::Unscoped,
+            &belay_git::Scope::None,
             &NewTicket {
                 blocked_by: &blockers,
                 status: NewStatus::Ready,

@@ -16,13 +16,14 @@ use crate::model::{
 };
 use crate::project;
 use crate::scope::ScopeSel;
-use crate::scope::{self, Scope, path_str};
+use crate::scope::{self, path_str};
 use crate::sweep;
 use crate::ticket::{
     ScopeFilter, display_id, filter_project, resolve, scope_project, time_bound, touch,
 };
 use belay_core::Role;
 use belay_core::{Caller, Env};
+use belay_git::Scope;
 use uuid::Uuid;
 
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
@@ -154,7 +155,7 @@ fn parse_id(s: &str) -> Result<DecisionId> {
 /// names, else `LOCAL`.
 fn home_project(conn: &Connection, ctx: &Ctx) -> Result<project::Project> {
     let root = match scope::for_write(ctx.cwd, ctx.project)? {
-        Scope::Unscoped => return project::local(conn),
+        Scope::None => return project::local(conn),
         Scope::Checkout { root } | Scope::Worktree { root, .. } => root,
     };
     project::find_by_root(conn, &path_str(&root)?)?

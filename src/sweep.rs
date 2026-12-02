@@ -6,7 +6,6 @@
 //! Project and changes nothing.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use rusqlite::{Connection, params};
 use serde::Serialize;
@@ -17,8 +16,9 @@ use crate::db;
 use crate::error::Result;
 use crate::project;
 use crate::scope::ScopeSel;
-use crate::scope::{self, Scope, path_str};
+use crate::scope::{self, path_str};
 use belay_core::Env;
+use belay_git::Scope;
 
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
 
@@ -89,36 +89,14 @@ impl Report {
     }
 }
 
-/// Paths git lists as open Worktrees of `root`, or the reason to skip.
+/// Paths git lists as open Worktrees of `root`, or the reason to skip. An
+/// empty or rootless list (git failed, or `root` left its repository) skips
+/// the Project: sweeping against it would close every Worktree.
 fn open_worktrees(root: &Path) -> std::result::Result<Vec<PathBuf>, String> {
     if !root.is_dir() {
         return Err(format!("root {} is missing", root.display()));
     }
-    let out = Command::new("git")
-        .current_dir(root)
-        .args(["worktree", "list", "--porcelain"])
-        .output()
-        .map_err(|e| format!("cannot run git: {e}"))?;
-    if !out.status.success() {
-        return Err(format!(
-            "git worktree list failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
-    }
-    let text = String::from_utf8(out.stdout).map_err(|_| "git output is not UTF-8".to_string())?;
-    let mut open = vec![];
-    for block in text.split("\n\n").filter(|b| !b.trim().is_empty()) {
-        let mut lines = block.lines();
-        let Some(path) = lines.next().and_then(|l| l.strip_prefix("worktree ")) else {
-            return Err("unexpected git worktree output".into());
-        };
-        // A prunable entry's directory is gone; `locked` still counts as open.
-        if lines.any(|l| l == "prunable" || l.starts_with("prunable ")) {
-            continue;
-        }
-        let p = PathBuf::from(path);
-        open.push(std::fs::canonicalize(&p).unwrap_or(p));
-    }
+    let open = belay_git::worktrees(root).map_err(|e| format!("cannot run git: {e}"))?;
     let canon_root = std::fs::canonicalize(root).map_err(|e| e.to_string())?;
     if !open.contains(&canon_root) {
         return Err("git's worktree list does not include the root".into());
@@ -251,7 +229,7 @@ pub fn sweep_command(
                 Scope::Checkout { root } | Scope::Worktree { root, .. } => {
                     project::find_by_root(conn, &path_str(&root)?)?
                 }
-                Scope::Unscoped => project::find_by_path(conn, &full)?,
+                Scope::None => project::find_by_path(conn, &full)?,
             };
             Some(found.ok_or_else(|| {
                 crate::error::Error::NotFound(format!("no Project at {}", p.display()))

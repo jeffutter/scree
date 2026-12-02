@@ -214,9 +214,9 @@ mod tests {
     use super::*;
     use crate::cli::{ForWho, NewStatus};
     use crate::error::Error;
-    use crate::scope::Scope;
     use crate::ticket::{NewTicket, ParentChange};
     use belay_core::Role;
+    use belay_git::Scope;
 
     fn who() -> Caller {
         crate::identity::caller(Role::Human, "pat", None)
@@ -235,7 +235,7 @@ mod tests {
     fn add(conn: &mut Connection, status: NewStatus, criteria: &[String]) -> String {
         ticket::add(
             conn,
-            &Scope::Unscoped,
+            &Scope::None,
             &NewTicket {
                 title: "t",
                 description: "",
@@ -351,7 +351,7 @@ mod tests {
         let parent = ready_ticket(&mut c);
         let child = ticket::add(
             &mut c,
-            &Scope::Unscoped,
+            &Scope::None,
             &NewTicket {
                 title: "kid",
                 description: "",
@@ -579,7 +579,7 @@ mod tests {
         let sub = |c: &mut Connection| {
             ticket::add(
                 c,
-                &Scope::Unscoped,
+                &Scope::None,
                 &NewTicket {
                     title: "s",
                     description: "",

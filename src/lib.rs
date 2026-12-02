@@ -33,12 +33,13 @@ use std::path::{Path, PathBuf};
 
 use belay_core::Role;
 use belay_core::{Caller, Env};
+use belay_core::{RawText, Reply};
 use cli::{
     Command, CommentCommand, CriteriaCommand, DecisionCommand, DepCommand, ProjectCommand, Root,
     WebCommand,
 };
-use error::{Error, Result, TextField};
-use output::{GraphOut, ImportOut, RelinkOut, Reply, StreamsOut, SweepOut};
+use error::{Error, Result};
+use output::{GraphOut, ImportOut, RelinkOut, StreamsOut, SweepOut};
 use scope::ScopeSel;
 use ticket::ListRequest;
 
@@ -47,7 +48,7 @@ const HUMAN_ROLE: &str = "scree defines a human role, so belay resolves a caller
 
 /// The TUI's Scope and the Project override it loads with, resolved once with
 /// the same rule as every other command.
-fn tui_scope(project: Option<&Path>, cwd: &Path) -> Result<(scope::Scope, Option<PathBuf>)> {
+fn tui_scope(project: Option<&Path>, cwd: &Path) -> Result<(belay_git::Scope, Option<PathBuf>)> {
     let mut args = ScopeSel::default();
     args.with_project_override(project, cwd)?;
     let at = args
@@ -120,7 +121,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
             None => cli.caller_with_role(Role::Human).expect(HUMAN_ROLE),
         };
         start_tui(db, project.as_deref(), &caller, env, cwd)?;
-        return Ok(Reply::quiet());
+        return Ok(Reply::new(RawText::empty()));
     }
     if let Some(Command::Web {
         command: Some(WebCommand::Status),
@@ -149,7 +150,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
         // can never act as an agent.
         let identity = cli.caller_with_role(Role::Human).expect(HUMAN_ROLE);
         start_web(db, env, &identity, bind, *port, *i_know_this_is_open)?;
-        return Ok(Reply::quiet());
+        return Ok(Reply::new(RawText::empty()));
     }
     let identity = cli.caller().expect(HUMAN_ROLE).clone();
     // The skill is raw text and needs no database: handle it before db::open.
@@ -193,7 +194,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
             let list = ticket::list(&conn, cwd, &list_args, &identity)?;
             let g = graph::build(&list)?;
             if a.format == cli::GraphFormat::Mermaid {
-                return Ok(Reply::raw_line(&graph::render_mermaid(&g)));
+                return Ok(Reply::new(RawText::line(&graph::render_mermaid(&g))));
             }
             Ok(Reply::new(GraphOut {
                 graph: g,
@@ -256,18 +257,10 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
         }
         Command::Add(a) => {
             let input = lifecycle::AddInput {
-                title: a.title.resolve(&mut stdin).field("title")?,
-                description: a
-                    .description
-                    .resolve(&mut stdin)
-                    .field("--description")?
-                    .unwrap_or_default(),
-                plan: a
-                    .plan
-                    .resolve(&mut stdin)
-                    .field("--plan")?
-                    .unwrap_or_default(),
-                criteria: a.criteria.resolve(&mut stdin).field("--criterion")?,
+                title: a.title.resolve(&mut stdin)?,
+                description: a.description.resolve(&mut stdin)?.unwrap_or_default(),
+                plan: a.plan.resolve(&mut stdin)?.unwrap_or_default(),
+                criteria: a.criteria.resolve(&mut stdin)?,
                 for_who: a.for_who,
                 status: a.status,
                 key: a.key,
@@ -278,9 +271,9 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
         }
         Command::Edit(a) => {
             let input = lifecycle::EditInput {
-                title: a.title.resolve(&mut stdin).field("--title")?,
-                description: a.description.resolve(&mut stdin).field("--description")?,
-                plan: a.plan.resolve(&mut stdin).field("--plan")?,
+                title: a.title.resolve(&mut stdin)?,
+                description: a.description.resolve(&mut stdin)?,
+                plan: a.plan.resolve(&mut stdin)?,
                 append: a.append,
                 for_who: a.for_who,
                 parent: match (a.parent, a.no_parent) {
@@ -324,7 +317,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
             a.worktree.as_deref(),
         )?)),
         Command::Release(a) => {
-            let handoff = a.handoff.resolve(&mut stdin).field("--handoff")?;
+            let handoff = a.handoff.resolve(&mut stdin)?;
             Ok(Reply::new(lifecycle::release(
                 &mut conn, &ctx, &a.id, handoff,
             )?))
@@ -342,7 +335,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
         Command::Archive { id } => Ok(Reply::new(lifecycle::archive(&mut conn, &id, true)?)),
         Command::Unarchive { id } => Ok(Reply::new(lifecycle::archive(&mut conn, &id, false)?)),
         Command::Abandon { id, reason } => {
-            let reason = reason.resolve(&mut stdin).field("abandon reason")?;
+            let reason = reason.resolve(&mut stdin)?;
             Ok(Reply::new(lifecycle::abandon(
                 &mut conn, &ctx, &id, reason,
             )?))
@@ -357,7 +350,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
             Ok(Reply::new(t))
         }
         Command::Criteria(CriteriaCommand::Add { id, criterion }) => {
-            let criterion = criterion.resolve(&mut stdin).field("criterion text")?;
+            let criterion = criterion.resolve(&mut stdin)?;
             let t = notes::criteria_add(&mut conn, &identity, &id, &criterion)?;
             Ok(Reply::new(t))
         }
@@ -366,7 +359,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
             Ok(Reply::new(t))
         }
         Command::Check { target, evidence } => {
-            let evidence = evidence.resolve(&mut stdin).field("--evidence")?;
+            let evidence = evidence.resolve(&mut stdin)?;
             let t = notes::check(&mut conn, &identity, &target, evidence.as_deref())?;
             Ok(Reply::new(t))
         }
@@ -375,7 +368,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
             Ok(Reply::new(t))
         }
         Command::Comment(CommentCommand::Add { id, body }) => {
-            let body = body.resolve(&mut stdin).field("comment body")?;
+            let body = body.resolve(&mut stdin)?;
             let t = notes::comment_add(&mut conn, &identity, &id, &body)?;
             Ok(Reply::new(t))
         }
@@ -388,7 +381,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
             comment_id,
             body,
         }) => {
-            let body = body.resolve(&mut stdin).field("comment body")?;
+            let body = body.resolve(&mut stdin)?;
             let t = notes::comment_edit(&mut conn, &identity, &id, comment_id, &body)?;
             Ok(Reply::new(t))
         }
@@ -426,8 +419,8 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
                     options,
                     recommend,
                 } => {
-                    let question = question.resolve(&mut stdin).field("question")?;
-                    let options = options.resolve(&mut stdin).field("--option")?;
+                    let question = question.resolve(&mut stdin)?;
+                    let options = options.resolve(&mut stdin)?;
                     decision::add(
                         &mut conn, &ticket, &question, &options, recommend, &identity,
                     )?
@@ -447,8 +440,8 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
                 } => {
                     // Refuse an agent before reading any input or the database.
                     decision::require_human(&identity)?;
-                    let text = answer.resolve(&mut stdin).field("answer")?;
-                    let rationale = rationale.resolve(&mut stdin).field("--rationale")?;
+                    let text = answer.resolve(&mut stdin)?;
+                    let rationale = rationale.resolve(&mut stdin)?;
                     let how = decision::Resolution::choose(text.as_deref(), option, accept)?;
                     decision::answer(&mut conn, &ctx, &id, how, rationale.as_deref(), &identity)?
                 }

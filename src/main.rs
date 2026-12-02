@@ -17,7 +17,7 @@ fn main() -> ExitCode {
     cli.init_logging();
     let cwd = match cli.cwd() {
         Ok(c) => c,
-        Err(e) => return cli.finish::<scree::output::Reply, _>(Err(e)),
+        Err(e) => return cli.finish::<belay_core::Reply, _>(Err(e)),
     };
     let env = cli.env().clone();
     // Bare `scree` lists tickets for a human at a terminal; anyone else gets

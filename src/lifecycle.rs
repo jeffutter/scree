@@ -210,7 +210,7 @@ pub fn done(
     commits: &[String],
 ) -> Result<TicketDetail> {
     ctx.sweep(conn, None, true)?;
-    let head = scope::head(ctx.cwd);
+    let head = belay_git::head(ctx.cwd)?;
     let mut links: Vec<ticket::CommitLink> = head
         .iter()
         .map(|h| ticket::CommitLink {
@@ -231,7 +231,7 @@ pub fn done(
 }
 
 pub fn link(conn: &mut Connection, ctx: &Ctx, id: &str, shas: &[String]) -> Result<TicketDetail> {
-    let head = scope::head(ctx.cwd);
+    let head = belay_git::head(ctx.cwd)?;
     let links = resolve_links(ctx.cwd, shas, head.as_ref())?;
     ticket::link(conn, id, &links)
 }
@@ -242,11 +242,11 @@ pub fn link(conn: &mut Connection, ctx: &Ctx, id: &str, shas: &[String]) -> Resu
 fn resolve_links(
     cwd: &Path,
     revs: &[String],
-    head: Option<&scope::Head>,
+    head: Option<&belay_git::Head>,
 ) -> Result<Vec<ticket::CommitLink>> {
     revs.iter()
         .map(|r| {
-            let sha = scope::resolve_commit(cwd, r)
+            let sha = belay_git::resolve_commit(cwd, r)?
                 .ok_or_else(|| Error::Usage(format!("{r} is not a commit in this repository")))?;
             let branch = head.filter(|h| h.sha == sha).and_then(|h| h.branch.clone());
             Ok(ticket::CommitLink { sha, branch })

@@ -8,7 +8,8 @@ use serde_json::{Value, json};
 use crate::cli::Status;
 use crate::error::{Error, Result};
 use crate::model::{ProjectOverview, ScopeOverview, WorktreeCount};
-use crate::scope::{self, Scope, path_str};
+use crate::scope::{self, path_str};
+use belay_git::Scope;
 
 #[derive(Debug, Clone)]
 pub struct Project {

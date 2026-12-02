@@ -16,7 +16,7 @@ use belay_core::Categorize;
 pub fn status(e: &Error) -> StatusCode {
     match e {
         // Only the CLI reads text arguments; a usage error if one ever got here.
-        Error::Usage(_) | Error::Text { .. } => StatusCode::BAD_REQUEST,
+        Error::Usage(_) | Error::Text(_) => StatusCode::BAD_REQUEST,
         Error::NotFound(_) => StatusCode::NOT_FOUND,
         Error::Conflict(_) => StatusCode::CONFLICT,
         Error::Refused(_) | Error::Invalid(_) => StatusCode::UNPROCESSABLE_ENTITY,

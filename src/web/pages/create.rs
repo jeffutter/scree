@@ -11,7 +11,6 @@ use axum::response::{Html, IntoResponse, Response};
 use maud::{Markup, html};
 
 use crate::error::{Error, Result};
-use crate::scope::Scope;
 use crate::ticket::{self, NewTicket, ScopeFilter};
 use crate::web::AppState;
 use crate::web::create::create_in;
@@ -22,6 +21,7 @@ use crate::web::state::blocking;
 use crate::web::view::components;
 use crate::web::view::layout::{self, PageCtx, Route};
 use crate::web::view::{self, picker};
+use belay_git::Scope;
 
 /// Which of the two forms.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -234,9 +234,9 @@ pub async fn create(State(state): State<AppState>, body: Bytes) -> Response {
             // A parent decides Project and Worktree, and the unscoped Project
             // has no directory: neither names a scope, so the server's cwd is
             // never read.
-            _ if parent.is_some() => ticket::add(&mut conn, &Scope::Unscoped, &t)?,
+            _ if parent.is_some() => ticket::add(&mut conn, &Scope::None, &t)?,
             ScopeFilter::Project { key } if key == "LOCAL" => {
-                ticket::add(&mut conn, &Scope::Unscoped, &t)?
+                ticket::add(&mut conn, &Scope::None, &t)?
             }
             ScopeFilter::Project { key } => create_in(&mut conn, key, None, &t)?,
             ScopeFilter::Worktree { key, path } => create_in(&mut conn, key, path.as_deref(), &t)?,

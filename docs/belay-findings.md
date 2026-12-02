@@ -67,7 +67,7 @@ later tickets: `/tmp/claude-1000/-home-jeffutter-src-scree/4a86d505-a1d1-4156-ba
 
 ## Results as Report and Render (SCR-60)
 
-- Every result is a `Render` type behind `output::Reply` (a boxed `dyn Render`), and `main` ends with `cli.finish(scree::run(...))`. `Outcome` and `output::decide_format` are gone.
+- Every result is a `Render` type behind `belay_core::Reply` (a boxed `dyn Render`; plain text uses `belay_core::RawText`), and `main` ends with `cli.finish(scree::run(...))`. `Outcome` and `output::decide_format` are gone.
 - Tried: `Render` for text that can be empty (empty list, graph with nothing). Expected: the old blank line. Happened: belay writes nothing for empty text. Accepted (SCR-77): scree's `"\n"` shim is removed, so an empty list, graph, streams or sweep writes nothing in text. The belay contract check wants non-empty text from its `ok` command, so `tests/contract.rs` uses `streams` (which always prints a header) instead of `list`. Suggested fix: say in `docs/contract.md` that empty text is written as nothing.
 - Tried: `Report::warnings` for import. Happened: belay writes `warning: <text>` itself, so `import::Report::warning()` no longer carries the prefix; stderr is byte-identical.
 - Observed difference: `export --text` still refuses, but the error is now written in text (`error: ...`) because the error format follows the chosen format. This is the table row "Parse errors follow the JSON or text error contract" in spirit; add it to the table if it is not covered.
@@ -78,7 +78,7 @@ later tickets: `/tmp/claude-1000/-home-jeffutter-src-scree/4a86d505-a1d1-4156-ba
 
 - Tried: reporting which field an empty, over-long or non-UTF-8 text came from.
 - Expected: `TextError` to carry the field name, as the old `text_arg` messages did.
-- Happened: `TextError` has no field, so the message is only "the input is empty". scree wraps it (`Error::Text { field, source }`, `TextField::field`) to print "--description: the input is empty".
+- Resolved (SCR-82): `belay_cli::TextError` now carries `field` (the `TextName::NAME`) and `cause`; scree's `Error::Text` wraps it with `#[from]`. Messages name the argument by belay's name (`description`, `body`, `reason`), no longer `--description` or `comment body`.
 - Suggested fix: `TextError` variants (or `resolve`) carrying `TextName::NAME`.
 - Tried: non-UTF-8 stdin. belay categorizes `NotUtf8` as `invalid` (exit 4); scree returned usage (exit 2). Accepted (SCR-77): scree takes belay's category, so non-UTF-8 stdin or file bytes exit 4 with code `invalid`; the override in `Error::category` is removed. A stdin that cannot be read at all (a directory) is still a usage error, exit 2.
 - Usage lines list a required text group first: `scree comment add [OPTIONS] <BODY|--body-file <PATH>> <ID>`, though the positional order is still `ID BODY`. Cosmetic; clap renders required groups before positionals.
@@ -101,10 +101,10 @@ later tickets: `/tmp/claude-1000/-home-jeffutter-src-scree/4a86d505-a1d1-4156-ba
 
 - Behavior differences observed, in addition to the design doc's "Submodule scope changes" row:
   - Git cannot start (empty `PATH`): `scope::detect` now returns an error, exit 8 (storage), nothing written. The old binary read it as "no repository" and used `LOCAL`; `scree sweep` used to skip every Project with a warning and exit 1, now exits 8. The design doc's table has no row for this; the ticket asks for exit 8. Suggested table row: "Git that cannot run is a storage error, not 'outside a repository'".
-  - A directory that does not exist: `belay_git::detect` returns `Error::Run` (git cannot start in a missing directory). scree needs `Unscoped` there, because `--project-root`, `sweep --project` and `project relink` name gone Project roots and fall back to a lookup by stored path. `scope::detect` checks `dir.exists()` first. Suggested fix: document, or return `Scope::None` for a missing directory.
+  - A directory that does not exist: resolved (SCR-82). `belay_git::detect` returns `Scope::None`, which is what `--project-root`, `sweep --project` and `project relink` need to fall back to a lookup by stored path.
   - Linked worktree of a `--separate-git-dir` repo without `core.worktree`: Unscoped (LOCAL), as the table says (cairn's row); scree's test `separate_git_dir_worktree_without_core_worktree_is_unscoped` pins it. With `core.worktree` set, scope is unchanged.
 - Stored Project roots checked against belay-git on a `sqlite3 .backup` copy of the real database: all 6 roots detect to themselves as `Checkout` (colmena, cairn, human-ai-cli, scree, windmill, /tmp/sttest).
-- `scope::head` and `scope::resolve_commit` stay in scree: belay-git does not cover them.
+- Resolved (SCR-82): `belay_git::head`, `resolve_commit` and `worktrees` replace `scope::head`, `scope::resolve_commit` and the git call in `sweep::open_worktrees`; scree uses `belay_git::Scope` (`None`, not `Unscoped`). `sweep.rs` keeps its guard that the root is in git's list, so an empty list skips the Project.
 - `sweep.rs` lists worktrees with `git worktree list` and does not use `detect`, so a scope-class change cannot archive tickets.
 
 ## Server discovery with belay-discovery (SCR-65)
