@@ -21,6 +21,7 @@ use super::AppState;
 use super::error::WebError;
 use super::state::{DEBOUNCE, Live, Slot};
 use crate::error::Error;
+use belay_core::Caller;
 
 /// The control id errors from `/stream` are placed under.
 const CONTROL: &str = "stream";
@@ -28,23 +29,26 @@ const CONTROL: &str = "stream";
 /// Render the live view named by `view` (a path starting with `/`) to HTML.
 /// This is the registry: a screen ticket adds its view as an arm. Anything
 /// unlisted is [`Error::NotFound`], so `view` can never name a file or a
-/// route that is not a live view.
-pub fn render_view(db: &Path, view: &str) -> crate::error::Result<String> {
+/// route that is not a live view. The registry renders reads with the server's
+/// caller (`AppState.identity`).
+pub fn render_view(db: &Path, view: &str, who: &Caller) -> crate::error::Result<String> {
     let _ = db;
     match view {
-        "/" => super::pages::list::live(db, ""),
-        v if v.starts_with("/?") => super::pages::list::live(db, &v[2..]),
+        "/" => super::pages::list::live(db, "", who),
+        v if v.starts_with("/?") => super::pages::list::live(db, &v[2..], who),
         "/decisions" => super::pages::decisions::live(db, ""),
         v if v.starts_with("/decisions?") => {
             super::pages::decisions::live(db, &v["/decisions?".len()..])
         }
-        "/board" => super::pages::board::live(db, ""),
-        v if v.starts_with("/board?") => super::pages::board::live(db, &v["/board?".len()..]),
-        "/graph" => super::pages::graph::live(db, ""),
-        v if v.starts_with("/graph?") => super::pages::graph::live(db, &v["/graph?".len()..]),
+        "/board" => super::pages::board::live(db, "", who),
+        v if v.starts_with("/board?") => super::pages::board::live(db, &v["/board?".len()..], who),
+        "/graph" => super::pages::graph::live(db, "", who),
+        v if v.starts_with("/graph?") => super::pages::graph::live(db, &v["/graph?".len()..], who),
         "/ledger" => super::pages::ledger::live(db, ""),
         v if v.starts_with("/ledger?") => super::pages::ledger::live(db, &v["/ledger?".len()..]),
-        v if v.starts_with("/ticket/") => super::pages::ticket::live(db, &v["/ticket/".len()..]),
+        v if v.starts_with("/ticket/") => {
+            super::pages::ticket::live(db, &v["/ticket/".len()..], who)
+        }
         #[cfg(feature = "test-routes")]
         super::test_routes::LIVE_VIEW => Ok(super::test_routes::live(db)?.into_string()),
         _ => Err(Error::NotFound(format!("no live view {view}"))),
@@ -169,7 +173,8 @@ mod tests {
 
     #[test]
     fn unknown_views_are_not_found() {
-        let e = render_view(Path::new("/nowhere.db"), "/etc/passwd").unwrap_err();
+        let who = crate::identity::caller(belay_core::Role::Human, "test", None);
+        let e = render_view(Path::new("/nowhere.db"), "/etc/passwd", &who).unwrap_err();
         assert!(matches!(e, Error::NotFound(_)));
     }
 }

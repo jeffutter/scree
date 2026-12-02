@@ -22,7 +22,7 @@ use crate::web::state::blocking;
 use crate::web::view::components::{self, dialog, dialog_with};
 use crate::web::view::layout::{self, PageCtx, Route};
 use crate::web::view::{self, markdown};
-use belay_core::Role;
+use belay_core::{Caller, Role};
 
 /// The text of the gone state; the live test looks for it.
 pub const GONE: &str = "This ticket was removed or never existed";
@@ -503,7 +503,7 @@ fn related(id: &str, status: &str, title: &str, worktree: Option<&str>, note: &s
 }
 
 /// Every section of the detail, as the live region.
-pub fn region(conn: &Connection, id: &str, role: Role) -> Result<Markup> {
+pub fn region(conn: &Connection, id: &str, who: &Caller) -> Result<Markup> {
     let Some((d, blocks)) = read(conn, id)? else {
         return Ok(gone());
     };
@@ -639,7 +639,7 @@ pub fn region(conn: &Connection, id: &str, role: Role) -> Result<Markup> {
                     }
                 }
                 aside class="detail-side" {
-                    (actions(&d, role))
+                    (actions(&d, who.role))
                     (change_panel(t))
                     (facts_panel(&d, &worktree))
                 }
@@ -895,21 +895,21 @@ pub fn tools(d: &TicketDetail, siblings: &[SiblingRef]) -> Markup {
 
 /// The live-view arm for `/ticket/ID`: a gone ticket is a normal fragment so
 /// an open page shows it in place.
-pub fn live(db: &std::path::Path, id: &str) -> Result<String> {
+pub fn live(db: &std::path::Path, id: &str, who: &Caller) -> Result<String> {
     let conn = crate::db::open(db)?;
-    Ok(region(&conn, id, Role::Human)?.into_string())
+    Ok(region(&conn, id, who)?.into_string())
 }
 
 pub async fn show(State(state): State<AppState>, Path(id): Path<String>) -> Response {
     let db = state.db.clone();
-    let role_kind = state.identity.role;
-    let role = state.identity.role_label;
+    let who = state.identity.clone();
+    let role = who.role_label;
     let want = id.clone();
     let result = blocking(move || {
         let conn = crate::db::open(&db)?;
         let banner = view::banner_counts(&conn)?;
         let found = read(&conn, &want)?;
-        let region = region(&conn, &want, role_kind)?;
+        let region = region(&conn, &want, &who)?;
         let tools = match &found {
             Some((d, _)) => Some(tools(d, &ticket::siblings(&conn, &want)?)),
             None => None,
@@ -994,11 +994,15 @@ mod tests {
         t.ticket.id
     }
 
+    fn caller() -> Caller {
+        crate::identity::caller(Role::Human, "test", None)
+    }
+
     #[test]
     fn missing_ticket_is_the_gone_state() {
         let (_d, p) = db();
         for id in ["LOCAL-99", "nonsense", "", "a/b"] {
-            let html = live(&p, id).unwrap();
+            let html = live(&p, id, &caller()).unwrap();
             assert!(html.contains(GONE), "{id}: {html}");
         }
     }
@@ -1008,7 +1012,7 @@ mod tests {
         let (_d, p) = db();
         let mut c = crate::db::open(&p).unwrap();
         let id = add(&mut c, "T", "d", "p", &[]);
-        let html = live(&p, &id).unwrap();
+        let html = live(&p, &id, &caller()).unwrap();
         for form in [
             "ticket-edit",
             "ticket-blockers",
@@ -1027,7 +1031,7 @@ mod tests {
         let (_d, p) = db();
         let mut c = crate::db::open(&p).unwrap();
         let id = add(&mut c, "T", "d", "p", &[]);
-        let html = live(&p, &id).unwrap();
+        let html = live(&p, &id, &caller()).unwrap();
         for dlg in ["dlg-done", "dlg-abandon", "dlg-commits"] {
             assert!(
                 html.contains(&format!("<dialog id=\"{dlg}\"")),
@@ -1053,7 +1057,7 @@ mod tests {
             evil,
             &["<img src=x onerror=alert(1)>".to_string()],
         );
-        let html = live(&p, &id).unwrap();
+        let html = live(&p, &id, &caller()).unwrap();
         assert!(!html.contains("<script"), "{html}");
         assert!(!html.contains("<img"), "{html}");
         assert!(!html.contains("href=\"javascript"), "{html}");
@@ -1071,7 +1075,7 @@ mod tests {
             "the plan",
             &["first".to_string(), "second".to_string()],
         );
-        let html = live(&p, &id).unwrap();
+        let html = live(&p, &id, &caller()).unwrap();
         for want in [
             "Title here",
             "the description",

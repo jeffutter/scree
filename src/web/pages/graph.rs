@@ -30,7 +30,6 @@ use crate::web::view::graph_svg::{self, State as NodeState};
 use crate::web::view::layout::{self, PageCtx, Route};
 use crate::web::view::{self, components, picker};
 use belay_core::Caller;
-use belay_core::Role;
 
 /// The most nodes the page draws.
 pub const NODE_CAP: usize = 150;
@@ -107,11 +106,6 @@ fn href(scope: &ScopeFilter, extra: &[(&str, String)]) -> String {
     }
 }
 
-/// The web UI is always human.
-fn identity() -> Caller {
-    crate::identity::caller(Role::Human, "web", None)
-}
-
 fn ticket_link(id: &str) -> Markup {
     html! { a class="row-id" href=(format!("/ticket/{id}")) { (id) } }
 }
@@ -171,7 +165,7 @@ fn summary(g: &Graph) -> Markup {
 
 /// The live part: the graph and its lists, or one state for an empty or
 /// oversized scope.
-pub fn region(conn: &Connection, scope: &Scope, q: &GraphQuery) -> Result<Markup> {
+pub fn region(conn: &Connection, scope: &Scope, q: &GraphQuery, who: &Caller) -> Result<Markup> {
     let args = ListRequest {
         status: q.statuses(),
         for_who: q.for_who,
@@ -179,7 +173,7 @@ pub fn region(conn: &Connection, scope: &Scope, q: &GraphQuery) -> Result<Markup
         limit: Some(u32::MAX),
         ..ListRequest::default()
     };
-    let list = ticket::list_in(conn, &scope.filter, &args, &identity())?;
+    let list = ticket::list_in(conn, &scope.filter, &args, who)?;
     if list.tickets.is_empty() {
         return Ok(html! {
             div id="graph-region" {
@@ -229,8 +223,8 @@ fn filters(scope: &Scope, q: &GraphQuery) -> Markup {
     }
 }
 
-fn body(conn: &Connection, scope: &Scope, q: &GraphQuery) -> Result<Markup> {
-    let region = region(conn, scope, q)?;
+fn body(conn: &Connection, scope: &Scope, q: &GraphQuery, who: &Caller) -> Result<Markup> {
+    let region = region(conn, scope, q, who)?;
     let view: String =
         form_urlencoded::byte_serialize(href(&scope.filter, &q.pairs()).as_bytes()).collect();
     Ok(html! {
@@ -241,14 +235,14 @@ fn body(conn: &Connection, scope: &Scope, q: &GraphQuery) -> Result<Markup> {
 }
 
 /// The live-view arm for `/graph` and `/graph?query`.
-pub fn live(db: &FsPath, query: &str) -> Result<String> {
+pub fn live(db: &FsPath, query: &str, who: &Caller) -> Result<String> {
     let pairs: Vec<(String, String)> = form_urlencoded::parse(query.as_bytes())
         .into_owned()
         .collect();
     let conn = crate::db::open(db)?;
     let scope = scope::resolve(&conn, scope::filter_from_pairs(&pairs)?)?;
     let q = GraphQuery::parse(&pairs)?;
-    Ok(region(&conn, &scope, &q)?.into_string())
+    Ok(region(&conn, &scope, &q, who)?.into_string())
 }
 
 pub async fn page(
@@ -265,12 +259,13 @@ pub async fn page(
         Err(e) => return WebError::new(e, "graph").into_response(),
     };
     let db = state.db.clone();
-    let role = state.identity.role_label;
+    let who = state.identity.clone();
+    let role = who.role_label;
     let filter = scope.filter.clone();
     let result = blocking(move || {
         let conn = crate::db::open(&db)?;
         let banner = view::banner_counts(&conn)?;
-        Ok((banner, body(&conn, &scope, &q)?))
+        Ok((banner, body(&conn, &scope, &q, &who)?))
     })
     .await;
     let mut logged = None;

@@ -23,7 +23,6 @@ use crate::web::view::components::{self, FIRST_RENDER_ROWS};
 use crate::web::view::layout::{self, PageCtx, Route};
 use crate::web::view::{self, picker, ticket_row};
 use belay_core::Caller;
-use belay_core::Role;
 
 /// The most rows one request may ask for with `limit`.
 pub const MAX_LIMIT: usize = 5000;
@@ -190,18 +189,12 @@ fn href(scope: &ScopeFilter, extra: &[(&str, String)]) -> String {
     }
 }
 
-/// The web UI is always human; the list read never uses the caller's name.
-fn identity() -> Caller {
-    crate::identity::caller(Role::Human, "web", None)
-}
-
 /// The live part of the page: rows (or an empty state) and the "show more"
 /// footer. Filters live outside it so a patch never touches what is typed.
-pub fn region(conn: &Connection, scope: &Scope, q: &ListQuery) -> Result<Markup> {
-    let who = identity();
+pub fn region(conn: &Connection, scope: &Scope, q: &ListQuery, who: &Caller) -> Result<Markup> {
     let args = q.args();
-    let tickets = ticket::list_in(conn, &scope.filter, &args, &who)?.tickets;
-    let total = usize::try_from(ticket::count_in(conn, &scope.filter, &args, &who)?)
+    let tickets = ticket::list_in(conn, &scope.filter, &args, who)?.tickets;
+    let total = usize::try_from(ticket::count_in(conn, &scope.filter, &args, who)?)
         .unwrap_or(usize::MAX)
         .max(tickets.len());
 
@@ -211,7 +204,7 @@ pub fn region(conn: &Connection, scope: &Scope, q: &ListQuery) -> Result<Markup>
             archived: true,
             ..ticket::ListRequest::default()
         };
-        let any = ticket::count_in(conn, &scope.filter, &everything, &who)? > 0;
+        let any = ticket::count_in(conn, &scope.filter, &everything, who)? > 0;
         if any {
             html! {
                 (components::empty(
@@ -360,11 +353,11 @@ fn quick_create(filter: &ScopeFilter) -> Markup {
 }
 
 /// The whole page body for a scope and filter.
-fn body(conn: &Connection, scope: &Scope, q: &ListQuery, role: &str) -> Result<Markup> {
-    let region = region(conn, scope, q)?;
+fn body(conn: &Connection, scope: &Scope, q: &ListQuery, who: &Caller) -> Result<Markup> {
+    let region = region(conn, scope, q, who)?;
     let next = href(
         &scope.filter,
-        &[("available", "1".into()), ("for", role.into())],
+        &[("available", "1".into()), ("for", who.role_label.into())],
     );
     let stale = href(&scope.filter, &[("stale", "1".into())]);
     let view: String = form_urlencoded::byte_serialize(live_view(scope, q).as_bytes()).collect();
@@ -384,14 +377,14 @@ fn body(conn: &Connection, scope: &Scope, q: &ListQuery, role: &str) -> Result<M
 }
 
 /// The live-view arm for `/` and `/?query`: the region for that URL.
-pub fn live(db: &std::path::Path, query: &str) -> Result<String> {
+pub fn live(db: &std::path::Path, query: &str, who: &Caller) -> Result<String> {
     let pairs: Vec<(String, String)> = form_urlencoded::parse(query.as_bytes())
         .into_owned()
         .collect();
     let conn = crate::db::open(db)?;
     let scope = scope::resolve(&conn, scope::filter_from_pairs(&pairs)?)?;
     let q = ListQuery::parse(&pairs)?;
-    Ok(region(&conn, &scope, &q)?.into_string())
+    Ok(region(&conn, &scope, &q, who)?.into_string())
 }
 
 pub async fn index(
@@ -408,12 +401,13 @@ pub async fn index(
         Err(e) => return WebError::new(e, "filter").into_response(),
     };
     let db = state.db.clone();
-    let role = state.identity.role_label;
+    let who = state.identity.clone();
+    let role = who.role_label;
     let filter = scope.filter.clone();
     let result = blocking(move || {
         let conn = crate::db::open(&db)?;
         let banner = view::banner_counts(&conn)?;
-        let body = body(&conn, &scope, &q, role)?;
+        let body = body(&conn, &scope, &q, &who)?;
         Ok((banner, body))
     })
     .await;

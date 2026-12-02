@@ -1523,12 +1523,13 @@ fn write_start_succeeds_and_a_lost_claim_race_is_409() {
     assert!(page.contains("/start"), "{page}");
     // Another caller claims between the page load and the POST: Conflict.
     e.ok(&["start", &id]);
+    let touched = detail(&e, &id).ticket.claim_touched_at.clone();
     let r = w.post(&format!("/ticket/{id}/start"));
     assert_err(&r, 409, "start");
     assert_eq!(db_status(&e, &id), "active");
-    assert_ne!(
-        detail(&e, &id).ticket.claimed_by.unwrap().author,
-        "web",
+    assert_eq!(
+        detail(&e, &id).ticket.claim_touched_at,
+        touched,
         "the other claim must survive"
     );
     let id2 = new_ticket(&e, "ready", &[]);

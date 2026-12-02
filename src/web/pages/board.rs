@@ -36,7 +36,6 @@ use crate::web::view::components::{self, FIRST_RENDER_ROWS};
 use crate::web::view::layout::{self, PageCtx, Route};
 use crate::web::view::{self, picker, ticket_row};
 use belay_core::Caller;
-use belay_core::Role;
 
 /// The parts of a Board URL beyond the scope.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -203,11 +202,6 @@ impl Move {
     }
 }
 
-/// The web UI is always human.
-fn identity() -> Caller {
-    crate::identity::caller(Role::Human, "web", None)
-}
-
 /// An active ticket whose claim was last touched before `cutoff`. Both are
 /// RFC 3339 UTC strings in the same format, so they compare as text.
 fn is_stale(t: &Ticket, cutoff: &str) -> bool {
@@ -280,8 +274,7 @@ fn more_href(scope: &Scope, q: &BoardQuery, s: Status) -> String {
 }
 
 /// The live part: five columns, or one empty state for an empty scope.
-pub fn region(conn: &Connection, scope: &Scope, q: &BoardQuery) -> Result<Markup> {
-    let who = identity();
+pub fn region(conn: &Connection, scope: &Scope, q: &BoardQuery, who: &Caller) -> Result<Markup> {
     let cutoff = ticket::stale_cutoff(conn, None)?;
     let mut cols = Vec::new();
     for s in Status::ALL {
@@ -291,8 +284,8 @@ pub fn region(conn: &Connection, scope: &Scope, q: &BoardQuery) -> Result<Markup
             limit: Some(u32::try_from(q.limit(s)).unwrap_or(u32::MAX)),
             ..ListRequest::default()
         };
-        let tickets = ticket::list_in(conn, &scope.filter, &args, &who)?.tickets;
-        let total = usize::try_from(ticket::count_in(conn, &scope.filter, &args, &who)?)
+        let tickets = ticket::list_in(conn, &scope.filter, &args, who)?.tickets;
+        let total = usize::try_from(ticket::count_in(conn, &scope.filter, &args, who)?)
             .unwrap_or(usize::MAX)
             .max(tickets.len());
         cols.push((s, tickets, total));
@@ -348,8 +341,8 @@ fn filters(scope: &Scope, q: &BoardQuery) -> Markup {
     }
 }
 
-fn body(conn: &Connection, scope: &Scope, q: &BoardQuery) -> Result<Markup> {
-    let region = region(conn, scope, q)?;
+fn body(conn: &Connection, scope: &Scope, q: &BoardQuery, who: &Caller) -> Result<Markup> {
+    let region = region(conn, scope, q, who)?;
     let view: String =
         form_urlencoded::byte_serialize(href(&scope.filter, &q.pairs()).as_bytes()).collect();
     Ok(html! {
@@ -360,14 +353,14 @@ fn body(conn: &Connection, scope: &Scope, q: &BoardQuery) -> Result<Markup> {
 }
 
 /// The live-view arm for `/board` and `/board?query`.
-pub fn live(db: &FsPath, query: &str) -> Result<String> {
+pub fn live(db: &FsPath, query: &str, who: &Caller) -> Result<String> {
     let pairs: Vec<(String, String)> = form_urlencoded::parse(query.as_bytes())
         .into_owned()
         .collect();
     let conn = crate::db::open(db)?;
     let scope = scope::resolve(&conn, scope::filter_from_pairs(&pairs)?)?;
     let q = BoardQuery::parse(&pairs)?;
-    Ok(region(&conn, &scope, &q)?.into_string())
+    Ok(region(&conn, &scope, &q, who)?.into_string())
 }
 
 pub async fn page(
@@ -384,12 +377,13 @@ pub async fn page(
         Err(e) => return WebError::new(e, "board").into_response(),
     };
     let db = state.db.clone();
-    let role = state.identity.role_label;
+    let who = state.identity.clone();
+    let role = who.role_label;
     let filter = scope.filter.clone();
     let result = blocking(move || {
         let conn = crate::db::open(&db)?;
         let banner = view::banner_counts(&conn)?;
-        Ok((banner, body(&conn, &scope, &q)?))
+        Ok((banner, body(&conn, &scope, &q, &who)?))
     })
     .await;
     let mut logged = None;

@@ -126,11 +126,10 @@ async fn exec_with(
 ) -> Response {
     let db = state.db.clone();
     let who = state.identity.clone();
-    let role = who.role;
     let result = blocking(move || {
         let mut conn = crate::db::open(&db)?;
         f(&mut conn, &id, &who)?;
-        let region = region(&conn, &id, role)?;
+        let region = region(&conn, &id, &who)?;
         Ok(html! { (region) (extra(&conn, &id)?) })
     })
     .await;

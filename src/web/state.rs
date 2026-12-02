@@ -96,8 +96,8 @@ impl Live {
         {
             return Ok(r.clone());
         }
-        let (db, name) = (state.db.clone(), view.to_string());
-        let html = blocking(move || super::sse::render_view(&db, &name)).await?;
+        let (db, name, who) = (state.db.clone(), view.to_string(), state.identity.clone());
+        let html = blocking(move || super::sse::render_view(&db, &name, &who)).await?;
         let hash: [u8; 32] = Sha256::digest(html.as_bytes()).into();
         let rendered = Arc::new(Rendered { hash, html });
         // Older versions are dead weight; keep the map to the live version.
