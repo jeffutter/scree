@@ -6,6 +6,15 @@ use belay_cli::{
 };
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
+/// `SCREE_PROJECT=""` (or `--project ""`) is a usage error, not the current directory.
+fn non_empty_path(s: &str) -> Result<PathBuf, String> {
+    if s.is_empty() {
+        Err("must not be empty".into())
+    } else {
+        Ok(PathBuf::from(s))
+    }
+}
+
 // The long text fields. A title is a line, so it is capped far
 // below the 1 MiB of a body; a criterion or reason is a sentence or a few.
 text_name!(
@@ -103,7 +112,7 @@ pub struct Root {
     // belay's shared flags have no project, so it stays scree's own global
     // (see docs/belay-findings.md).
     /// Project for writes made outside a repo
-    #[arg(long, global = true, env = "SCREE_PROJECT")]
+    #[arg(long, global = true, env = "SCREE_PROJECT", value_parser = non_empty_path)]
     pub project: Option<PathBuf>,
 
     #[command(subcommand)]

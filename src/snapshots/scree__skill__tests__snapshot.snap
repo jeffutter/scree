@@ -123,12 +123,12 @@ Only one argument per call can read standard input. For several long fields, wri
 
 Global flags, accepted by every command:
 
-- `--db <DB>`: Database file (env SCREE_DB)
+- `--db <DB>`: Database file (`SCREE_DB`)
 - `--json`: Print JSON (`SCREE_FORMAT=json`)
 - `--text`: Print text (`SCREE_FORMAT=text`)
-- `--role <ROLE>`: The caller's role (values: agent, human; env SCREE_ROLE)
-- `--author <AUTHOR>`: Author name; defaults to the role name (env SCREE_AUTHOR)
-- `--session <SESSION>`: Session label; falls back to CLAUDE_CODE_SESSION_ID (env SCREE_SESSION)
+- `--role <ROLE>`: The caller's role (`SCREE_ROLE`) (values: agent, human)
+- `--author <AUTHOR>`: Author name; defaults to the role name (`SCREE_AUTHOR`)
+- `--session <SESSION>`: Session label; falls back to CLAUDE_CODE_SESSION_ID (`SCREE_SESSION`)
 - `--project <PROJECT>`: Project for writes made outside a repo (env SCREE_PROJECT)
 
 ### `scree add <TITLE> [OPTIONS]`

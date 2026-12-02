@@ -1,13 +1,11 @@
 use std::process::ExitCode;
 
-use belay_cli::{Cli, args_from_process, clear_empty_vars, env_from_process};
+use belay_cli::{Cli, args_from_process, env_from_process};
 use clap::CommandFactory;
 use scree::TOOL;
 use scree::cli::Root;
 
 fn main() -> ExitCode {
-    // SAFETY: first in `main`, so no other thread exists.
-    unsafe { clear_empty_vars(TOOL.env_prefix) };
     let (cli, root) = match Cli::parse::<Root>(&TOOL, args_from_process(), env_from_process()) {
         Ok(parsed) => parsed,
         Err(status) => return status,
