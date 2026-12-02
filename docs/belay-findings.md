@@ -62,12 +62,12 @@ later tickets: `/tmp/claude-1000/-home-jeffutter-src-scree/4a86d505-a1d1-4156-ba
 
 - `ErrorBody::new` appends the source chain, so `Error::Db` and `Error::Io` now carry a fixed text ("database error", "I/O error") and the cause follows; messages read "database error: <rusqlite text>".
 - `Cli::finish` needs a `Render` type for the success side even when a command only failed (unreadable cwd, a failing old command). `src/main.rs` uses an uninhabited `Nothing` type until commands have real results. Suggested fix: a `Cli::fail(&E) -> ExitCode` method.
-- belay-sqlite classifies busy/locked in its own `From<rusqlite::Error>`; scree's `Error::Db` repeats that check (`sqlite_error_code`) because `Error` is not belay-sqlite's error type yet.
+- Accepted (SCR-77): `Error::Db` is gone. A bare `rusqlite::Error` converts into `Error::Database(belay_sqlite::Error)`, whose own `From<rusqlite::Error>` picks `Busy` or `Sqlite`; scree no longer repeats the busy/locked check. The message still reads "database error: <cause>".
 
 ## Results as Report and Render (SCR-60)
 
 - Every result is a `Render` type behind `output::Reply` (a boxed `dyn Render`), and `main` ends with `cli.finish(scree::run(...))`. `Outcome` and `output::decide_format` are gone.
-- Tried: `Render` for text that can be empty (empty list, graph with nothing). Expected: the old blank line. Happened: belay writes nothing for empty text. scree returns `"\n"` from `text()` to keep the old output. Suggested fix: none needed; say in `docs/contract.md` that empty text is written as nothing.
+- Tried: `Render` for text that can be empty (empty list, graph with nothing). Expected: the old blank line. Happened: belay writes nothing for empty text. Accepted (SCR-77): scree's `"\n"` shim is removed, so an empty list, graph, streams or sweep writes nothing in text. The belay contract check wants non-empty text from its `ok` command, so `tests/contract.rs` uses `streams` (which always prints a header) instead of `list`. Suggested fix: say in `docs/contract.md` that empty text is written as nothing.
 - Tried: `Report::warnings` for import. Happened: belay writes `warning: <text>` itself, so `import::Report::warning()` no longer carries the prefix; stderr is byte-identical.
 - Observed difference: `export --text` still refuses, but the error is now written in text (`error: ...`) because the error format follows the chosen format. This is the table row "Parse errors follow the JSON or text error contract" in spirit; add it to the table if it is not covered.
 - The bare-`scree` hint under a human list (`hint: run scree --help`) was unreachable since `main` answers a bare call with help; the code is removed here. SCR-72 restores bare listing and must add the hint back.
@@ -79,9 +79,9 @@ later tickets: `/tmp/claude-1000/-home-jeffutter-src-scree/4a86d505-a1d1-4156-ba
 - Expected: `TextError` to carry the field name, as the old `text_arg` messages did.
 - Happened: `TextError` has no field, so the message is only "the input is empty". scree wraps it (`Error::Text { field, source }`, `TextField::field`) to print "--description: the input is empty".
 - Suggested fix: `TextError` variants (or `resolve`) carrying `TextName::NAME`.
-- Tried: non-UTF-8 stdin. belay categorizes `NotUtf8` as `invalid` (exit 4); scree returned usage (exit 2). scree keeps exit 2 for it in `Error::category`. Not in the design's table; decide whether belay's category or scree's old one is right.
+- Tried: non-UTF-8 stdin. belay categorizes `NotUtf8` as `invalid` (exit 4); scree returned usage (exit 2). Accepted (SCR-77): scree takes belay's category, so non-UTF-8 stdin or file bytes exit 4 with code `invalid`; the override in `Error::category` is removed. A stdin that cannot be read at all (a directory) is still a usage error, exit 2.
 - Usage lines list a required text group first: `scree comment add [OPTIONS] <BODY|--body-file <PATH>> <ID>`, though the positional order is still `ID BODY`. Cosmetic; clap renders required groups before positionals.
-- A text positional's arg id is `<name>_inline`, so a reference built from clap ids shows `<ANSWER_INLINE>`; `src/skill.rs` now shows the value name for ids ending `_inline`.
+- A text positional's arg id is `<name>_inline`; the generated reference already shows the value name, and `src/skill.rs` has no `_inline` handling (SCR-77 checked `scree skill` for `_INLINE`: none).
 - A stdin that is a terminal is now refused (`cannot read standard input from a terminal`); the old code read the terminal. Covered by "Text input" differences; worth a line in the table.
 - Limits chosen: description, plan, handoff, evidence, comment body, rationale 1 MiB; criterion, reason, question, option, answer 64 KiB; title 4 KiB. `--title -` and `add -` read stdin (TitlePositional and TitleFlag support `-`), so the old `add -` still works; titles have no `--title-file`.
 
@@ -133,10 +133,8 @@ later tickets: `/tmp/claude-1000/-home-jeffutter-src-scree/4a86d505-a1d1-4156-ba
   `7` (timed out) row, which scree never returns. The `--criterion` help lost
   the sentence that a question goes in `decision add` (belay's text type owns the
   help); `workflow.md` already says it.
-- Worked around: the one-of rule is in the two command descriptions in
-  `src/cli.rs`.
-- Suggested fix: print an `ArgGroup` that is required as `<--a|--b>` in the
-  usage line, as clap does; let a tool drop an exit row it never returns.
+- Fixed in belay but not yet in scree (SCR-77, belay commit 25e4694, local in `~/src/belay`, not pushed): `belay-skill`'s usage line now writes a required group made only of flags as `<--a|--b>`, so `scree reorder <ID> <--before <BEFORE>|--after <AFTER>|--first|--last>` and `scree move <ID> <--worktree <WORKTREE>|--root>`. Once that commit is pushed and scree re-locked (`nix flake update belay`, `cargo update -p belay-core` and the other belay crates), remove the one-of wording from the `Reorder` and `Move` descriptions in `src/cli.rs` and accept the skill snapshot. Verified with a temporary `[patch]` to the local belay: both usage lines render as above and all 738 tests passed after accepting the snapshot.
+- Still open: the `7` (timed out) exit row; the `--criterion` sentence is restored by scree (SCR-74).
 
 ## Reference lists a subcommand group only when it has a record
 
@@ -208,7 +206,7 @@ Consumers checked, report only: `herdr/scree/mods/scree/main.js` parses the last
 - macOS: the launchd path of `mkServiceModule` was not run; only the Linux unit text was read back from `checks.x86_64-linux.home-module`.
 - Open follow-ups: SCR-72, SCR-73, SCR-74, SCR-75 (each a regression or gap found here, not yet fixed).
 - Design doc "Behavior that changes" table: the suggested rows above (git cannot run, discovery exit 8, non-UTF-8 stdin exit, terminal stdin refusal, error format under `--text`, `skill --check` wording) are not yet added to it. That doc is not in this tree.
-- Whether belay's `invalid` category or scree's old usage exit (2) is right for non-UTF-8 stdin is undecided.
+- Non-UTF-8 stdin now exits 4 (`invalid`), decided in SCR-77 in favour of belay's category.
 
 ## Re-lock after a belay history rewrite
 

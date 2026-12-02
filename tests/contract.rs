@@ -15,7 +15,7 @@ fn belay_test_check_binary() {
     belay_test::check_binary(Binary {
         path: Path::new(env!("CARGO_BIN_EXE_scree")),
         tool: &scree::TOOL,
-        ok: &["list"],
+        ok: &["streams"],
         bad: &["--nope"],
     });
 }

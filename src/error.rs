@@ -20,11 +20,11 @@ pub enum Error {
     Invalid(String),
     #[error("{0}")]
     Conflict(String),
-    #[error("database error")]
-    Db(#[from] rusqlite::Error),
     #[error("I/O error")]
     Io(#[from] std::io::Error),
     /// Finding, opening, upgrading or writing the database (belay-sqlite).
+    /// A bare `rusqlite::Error` converts into this, so busy and locked
+    /// databases get belay's `Busy` category.
     #[error(transparent)]
     Database(#[from] belay_sqlite::Error),
     /// Git could not be run to find the scope (belay-git).
@@ -72,28 +72,22 @@ impl Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+impl From<rusqlite::Error> for Error {
+    fn from(e: rusqlite::Error) -> Self {
+        Error::Database(e.into())
+    }
+}
+
 impl Categorize for Error {
     fn category(&self) -> Category {
         match self {
             Error::Other(_) => Category::Failure,
-            // Bytes that are not UTF-8 have always been the caller's bad input
-            // (a usage error); belay would call them invalid.
-            Error::Text {
-                source: belay_cli::TextError::NotUtf8,
-                ..
-            } => Category::Usage,
             Error::Text { source, .. } => source.category(),
             Error::Usage(_) => Category::Usage,
             Error::NotFound(_) => Category::NotFound,
             Error::Refused(_) => Category::Refused,
             Error::Invalid(_) => Category::Invalid,
             Error::Conflict(_) => Category::Conflict,
-            Error::Db(e) => match e.sqlite_error_code() {
-                Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) => {
-                    Category::Busy
-                }
-                _ => Category::Storage,
-            },
             Error::Database(e) => e.category(),
             Error::Git(e) => e.category(),
             Error::Discovery(e) => e.category(),
@@ -121,8 +115,11 @@ mod tests {
             (Error::Refused("x".into()), Category::Refused),
             (Error::Invalid("x".into()), Category::Invalid),
             (Error::Conflict("x".into()), Category::Conflict),
-            (Error::Db(rusqlite::Error::InvalidQuery), Category::Storage),
-            (Error::Db(busy), Category::Busy),
+            (
+                Error::from(rusqlite::Error::InvalidQuery),
+                Category::Storage,
+            ),
+            (Error::from(busy), Category::Busy),
             (Error::Io(std::io::Error::other("x")), Category::Storage),
             (Error::Storage("x".into()), Category::Storage),
             (
@@ -151,7 +148,7 @@ mod tests {
             Error::Io(std::io::Error::other("disk full")).detail(),
             "I/O error: disk full"
         );
-        let db = Error::Db(rusqlite::Error::SqliteFailure(
+        let db = Error::from(rusqlite::Error::SqliteFailure(
             rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CORRUPT),
             Some("malformed".into()),
         ));

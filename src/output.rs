@@ -103,12 +103,6 @@ impl Render for RawFailing {
     }
 }
 
-/// Text output that is empty is still a line: the old output printed it with
-/// `println!`.
-fn line(text: String) -> String {
-    if text.is_empty() { "\n".into() } else { text }
-}
-
 /// `Render` for a result that serializes to its JSON and has a text view.
 macro_rules! render {
     ($ty:ty, |$v:ident, $style:ident| $text:expr) => {
@@ -118,7 +112,7 @@ macro_rules! render {
             }
             fn text(&self, $style: &Style) -> String {
                 let $v = self;
-                line($text)
+                $text
             }
             fn raw(&self) -> Option<&[u8]> {
                 None
@@ -247,7 +241,7 @@ impl Render for GraphOut {
         serde_json::to_string(&self.graph)
     }
     fn text(&self, style: &Style) -> String {
-        line(graph::render_text(&self.graph, self.unicode, style.color))
+        graph::render_text(&self.graph, self.unicode, style.color)
     }
     fn raw(&self) -> Option<&[u8]> {
         None
@@ -259,11 +253,7 @@ impl Render for StreamsOut {
         serde_json::to_string(&self.streams)
     }
     fn text(&self, style: &Style) -> String {
-        line(streams::render_text(
-            &self.streams,
-            self.unicode,
-            style.color,
-        ))
+        streams::render_text(&self.streams, self.unicode, style.color)
     }
     fn raw(&self) -> Option<&[u8]> {
         None
@@ -275,7 +265,7 @@ impl Render for ImportOut {
         serde_json::to_string(&self.report)
     }
     fn text(&self, _: &Style) -> String {
-        line(self.report.render_text())
+        self.report.render_text()
     }
     fn raw(&self) -> Option<&[u8]> {
         None
@@ -287,7 +277,7 @@ impl Render for SweepOut {
         serde_json::to_string(&self.0.to_json())
     }
     fn text(&self, _: &Style) -> String {
-        line(self.0.render_text())
+        self.0.render_text()
     }
     fn raw(&self) -> Option<&[u8]> {
         None
@@ -300,11 +290,11 @@ impl Render for RelinkOut {
     }
     fn text(&self, _: &Style) -> String {
         let p = &self.0["project"];
-        line(format!(
+        format!(
             "{}  {}",
             p["key"].as_str().unwrap_or(""),
             p["root_path"].as_str().unwrap_or("")
-        ))
+        )
     }
     fn raw(&self) -> Option<&[u8]> {
         None

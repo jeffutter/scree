@@ -20,8 +20,7 @@ pub fn status(e: &Error) -> StatusCode {
         Error::NotFound(_) => StatusCode::NOT_FOUND,
         Error::Conflict(_) => StatusCode::CONFLICT,
         Error::Refused(_) | Error::Invalid(_) => StatusCode::UNPROCESSABLE_ENTITY,
-        Error::Db(_)
-        | Error::Io(_)
+        Error::Io(_)
         | Error::Database(_)
         | Error::Git(_)
         | Error::Discovery(_)
@@ -138,7 +137,7 @@ mod tests {
         assert_eq!(s(Error::NotFound("x".into())), 404);
         assert_eq!(s(Error::Conflict("x".into())), 409);
         assert_eq!(s(Error::Refused("x".into())), 422);
-        assert_eq!(s(Error::Db(rusqlite::Error::InvalidQuery)), 500);
+        assert_eq!(s(Error::from(rusqlite::Error::InvalidQuery)), 500);
         assert_eq!(s(Error::Io(std::io::Error::other("x"))), 500);
         assert_eq!(
             s(Error::Database(belay_sqlite::Error::SchemaTooNew {
