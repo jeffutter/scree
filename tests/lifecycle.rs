@@ -18,6 +18,23 @@ impl Env {
     }
 }
 
+/// Asserts an empty stdin read was refused: usage error (exit 2, code "usage") whose
+/// message names `field`. Pins the contract, not belay's wording of the cause.
+fn assert_empty_stdin(e: &Env, args: &[&str], field: &str) {
+    let (code, err) = e.stdin_result(args, "");
+    assert_eq!(code, i32::from(Category::Usage.exit()), "{err}");
+    let body: serde_json::Value = serde_json::from_str(err.trim().lines().last().unwrap())
+        .unwrap_or_else(|_| panic!("expected a JSON error body: {err}"));
+    assert_eq!(body["error"]["code"], Category::Usage.code(), "{err}");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with(&format!("{field}: ")),
+        "should name {field}: {err}"
+    );
+}
+
 #[test]
 fn release_handoff_lifecycle() {
     let e = Env::new();
@@ -287,8 +304,8 @@ fn concurrent_start_has_one_winner() {
 
 #[test]
 fn empty_stdin_is_refused() {
-    // Regression (SCR-28): every `-` flag must exit 2 on an empty stdin read,
-    // naming the flag in the error message, and leaving stored data unchanged.
+    // Regression (SCR-28): every `-` flag must exit usage (2) on an empty stdin
+    // read, naming the flag in the error message, and leaving stored data unchanged.
     let e = Env::new();
     let id = e.ready(&[
         "--description",
@@ -302,31 +319,15 @@ fn empty_stdin_is_refused() {
     // Snapshot before: used to verify byte-identity after each failed command.
     let before = e.ok(&["show", &id]);
 
-    // edit --description -
-    let (code, err) = e.stdin_result(&["edit", &id, "--description", "-"], "");
-    assert_eq!(code, 2, "{err}");
-    assert!(err.contains("description"), "should name flag: {err}");
-    assert!(err.contains("the input is empty"), "{err}");
-
-    // edit --plan -
-    let (code, err) = e.stdin_result(&["edit", &id, "--plan", "-"], "");
-    assert_eq!(code, 2, "{err}");
-    assert!(err.contains("plan"), "should name flag: {err}");
-
-    // comment add ID -
-    let (code, err) = e.stdin_result(&["comment", "add", &id, "-"], "");
-    assert_eq!(code, 2, "{err}");
-    assert!(err.contains("body"), "should name arg: {err}");
-
-    // abandon ID -
-    let (code, err) = e.stdin_result(&["abandon", &id, "-"], "");
-    assert_eq!(code, 2, "{err}");
-    assert!(err.contains("reason"), "should name arg: {err}");
-
-    // check REF --evidence -
-    let (code, err) = e.stdin_result(&["check", &format!("{id}#1"), "--evidence", "-"], "");
-    assert_eq!(code, 2, "{err}");
-    assert!(err.contains("evidence"), "should name flag: {err}");
+    assert_empty_stdin(&e, &["edit", &id, "--description", "-"], "description");
+    assert_empty_stdin(&e, &["edit", &id, "--plan", "-"], "plan");
+    assert_empty_stdin(&e, &["comment", "add", &id, "-"], "body");
+    assert_empty_stdin(&e, &["abandon", &id, "-"], "reason");
+    assert_empty_stdin(
+        &e,
+        &["check", &format!("{id}#1"), "--evidence", "-"],
+        "evidence",
+    );
 
     // After all five failures the ticket is byte-identical with updated_at unchanged.
     let after = e.ok(&["show", &id]);
@@ -338,12 +339,11 @@ fn empty_stdin_is_refused() {
 
     // add T --description - with empty stdin also exits 2 (no ticket created).
     let count_before = e.ok(&["list"])["tickets"].as_array().unwrap().len();
-    let (code, err) = e.stdin_result(
+    assert_empty_stdin(
+        &e,
         &["--role", "human", "add", "new-ticket", "--description", "-"],
-        "",
+        "description",
     );
-    assert_eq!(code, 2, "{err}");
-    assert!(err.contains("description"), "should name flag: {err}");
     let count_after = e.ok(&["list"])["tickets"].as_array().unwrap().len();
     assert_eq!(count_after, count_before, "no ticket should be created");
 }

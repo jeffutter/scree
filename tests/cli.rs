@@ -108,7 +108,22 @@ fn bare_with_bad_format_is_a_usage_error() {
     // a usage error in the shared error shape (design table: "Parse errors
     // follow the JSON or text error contract"), not help on stdout.
     assert_error(&out, Category::Usage);
-    assert!(String::from_utf8_lossy(&out.stderr).contains("SCREE_FORMAT must be json or text"));
+    // The variable is scree's contract (TOOL.env_prefix); belay's wording of the
+    // complaint is not, so pin the name and nothing else.
+    let body: Value = serde_json::from_str(
+        String::from_utf8_lossy(&out.stderr)
+            .trim()
+            .lines()
+            .last()
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("SCREE_FORMAT")
+    );
 }
 
 #[test]
