@@ -10,6 +10,7 @@
 //! `--project` override, git lookups and the argument rules that belong to the
 //! command rather than to the database.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
@@ -20,7 +21,7 @@ use crate::model::{ListResult, NextResult, TicketDetail};
 use crate::scope::{self, ScopeSel};
 use crate::sweep;
 use crate::ticket::{self, ListRequest, NextRequest};
-use belay_core::{Caller, Env};
+use belay_core::{Caller, Env, Warning};
 
 /// What a call acts with. The caller reads the process (identity, environment,
 /// working directory, global `--project`) once and passes it here.
@@ -31,18 +32,32 @@ pub struct Ctx<'a> {
     pub cwd: &'a Path,
     /// The global `--project`.
     pub project: Option<&'a Path>,
+    /// Advisories gathered by the automatic sweep during this call, drained
+    /// into the result's warnings at the dispatch boundary.
+    pub advisor: RefCell<Vec<Warning>>,
 }
 
 impl Ctx<'_> {
     /// The automatic sweep of closed worktrees that most commands run first.
+    /// Its advisories are pushed into `self.advisor`; the info line stays a
+    /// tracing event.
     fn sweep(&self, conn: &mut Connection, scope: Option<&ScopeSel>, project: bool) -> Result<()> {
-        sweep::sweep_auto(
+        let advisories = sweep::sweep_auto(
             conn,
             self.env,
             self.cwd,
             scope,
             if project { self.project } else { None },
-        )
+        )?;
+        self.advisor
+            .borrow_mut()
+            .extend(advisories.into_iter().map(Warning));
+        Ok(())
+    }
+
+    /// Drain the advisories gathered so far in this call.
+    pub fn take_advisories(&self) -> Vec<Warning> {
+        std::mem::take(&mut *self.advisor.borrow_mut())
     }
 }
 

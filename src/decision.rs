@@ -22,7 +22,7 @@ use crate::ticket::{
     ScopeFilter, display_id, filter_project, resolve, scope_project, time_bound, touch,
 };
 use belay_core::Role;
-use belay_core::{Caller, Category, Env};
+use belay_core::{Caller, Category, Env, Warning};
 use belay_git::Scope;
 use uuid::Uuid;
 
@@ -624,16 +624,20 @@ pub enum QueueResult {
 
 /// `scree decisions`: apply the global `--project`, run the automatic sweep,
 /// then list the open queue or the decided ledger. `scope` is as the caller
-/// typed it.
+/// typed it. Advisories from the sweep are pushed into `advisor`.
 pub fn queue(
     conn: &mut Connection,
     env: &Env,
     ctx: &Ctx,
     mut scope: ScopeSel,
     req: QueueRequest,
+    advisor: &std::cell::RefCell<Vec<Warning>>,
 ) -> Result<QueueResult> {
     scope.with_project_override(ctx.project, ctx.cwd)?;
-    sweep::sweep_auto(conn, env, ctx.cwd, Some(&scope), None)?;
+    let advisories = sweep::sweep_auto(conn, env, ctx.cwd, Some(&scope), None)?;
+    advisor
+        .borrow_mut()
+        .extend(advisories.into_iter().map(Warning));
     Ok(match req {
         QueueRequest::Open => QueueResult::Open(open_queue(conn, ctx.cwd, &scope)?),
         QueueRequest::Decided {

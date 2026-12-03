@@ -10,8 +10,8 @@ fn main() -> ExitCode {
         Ok(parsed) => parsed,
         Err(status) => return status,
     };
-    // Sweep warnings and the web server's lines are `tracing` events; belay
-    // sends them to standard error.
+    // Sweep advisories are contract warnings written by belay after the
+    // result; the web server's lines still go through tracing.
     cli.init_logging();
     let cwd = match cli.cwd() {
         Ok(c) => c,

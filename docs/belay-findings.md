@@ -58,6 +58,7 @@ later tickets: `/tmp/claude-1000/-home-jeffutter-src-scree/4a86d505-a1d1-4156-ba
 - Suggested fix: optional `Cli::caller_with_role(Role)`; not required.
 - Resolved (SCR-76): belay commit 700505b added `Cli::caller_with_role`; scree's web and tui use it (tui only when the caller did not state a Role).
 - Sweep warnings still go to stderr from `sweep::sweep_auto` (reason written at the call): they are advisory and not part of any command's result.
+- Resolved (SCR-94): sweep advisories are now contract warnings carried through `Report::warnings`, independent of `SCREE_LOG`. The info line stays a tracing event.
 
 ## Errors (SCR-59)
 

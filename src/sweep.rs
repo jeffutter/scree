@@ -55,6 +55,15 @@ impl Report {
         self.skipped.is_empty()
     }
 
+    /// The advisory messages for skipped Projects, in the same wording that
+    /// `sweep_auto` returns so both paths produce identical lines.
+    pub fn advisories(&self) -> Vec<String> {
+        self.skipped
+            .iter()
+            .map(|s| format!("sweep skipped {}: {}", s.project, s.reason))
+            .collect()
+    }
+
     pub fn render_text(&self) -> String {
         let mut lines: Vec<String> = self
             .worktrees
@@ -256,9 +265,10 @@ pub fn sweep_command(
 }
 
 /// The sweep that runs before `list`, `next`, `add`, `start` and `done`.
-/// It never fails the command: problems become stderr warnings. It sweeps
-/// only an existing Project the caller could write to, never creates one,
-/// and does nothing when `SCREE_NO_SWEEP` is set.
+/// It never fails the command: problems become advisory strings the caller
+/// turns into contract warnings. It sweeps only an existing Project the
+/// caller could write to, never creates one, and does nothing when
+/// `SCREE_NO_SWEEP` is set.
 ///
 /// `narrow` is an explicit `--project-root`; otherwise the caller's own
 /// repo, or `--project`, picks the Project, as for a write.
@@ -268,27 +278,27 @@ pub fn sweep_auto(
     cwd: &Path,
     scope_args: Option<&ScopeSel>,
     project_flag: Option<&Path>,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     if env.get("SCREE_NO_SWEEP").is_some() {
-        return Ok(());
+        return Ok(vec![]);
     }
     let narrow = match scope_args {
-        Some(a) if a.all_projects => return Ok(()),
+        Some(a) if a.all_projects => return Ok(vec![]),
         Some(a) => a.project_root.as_deref(),
         None => None,
     };
     let scope = match narrow {
         Some(p) => match belay_git::detect(&cwd.join(p)) {
             Ok(s) => s,
-            Err(_) => return Ok(()),
+            Err(_) => return Ok(vec![]),
         },
         None => match scope::for_write(cwd, project_flag) {
             Ok(s) => s,
-            Err(_) => return Ok(()),
+            Err(_) => return Ok(vec![]),
         },
     };
     let Some(root) = scope.root() else {
-        return Ok(());
+        return Ok(vec![]);
     };
     let outcome = (|| -> Result<Report> {
         let Some(p) = project::find_by_root(conn, &path_str(root)?)? else {
@@ -298,15 +308,9 @@ pub fn sweep_auto(
         sweep_project(conn, &mut report, p.id, &p.key, &path_str(root)?)?;
         Ok(report)
     })();
-    // These go to stderr on purpose: the sweep is advisory and never fails
-    // or changes the command's result, so its warnings are not part of any
-    // command's typed output. Threading them through every command's return
-    // type would give no caller a use for them.
     match outcome {
         Ok(r) => {
-            for s in &r.skipped {
-                tracing::warn!("sweep skipped {}: {}", s.project, s.reason);
-            }
+            let advisories = r.advisories();
             let (n, archived, abandoned) = r.totals();
             if n > 0 {
                 tracing::info!(
@@ -314,8 +318,8 @@ pub fn sweep_auto(
                     if n == 1 { "" } else { "s" }
                 );
             }
+            Ok(advisories)
         }
-        Err(e) => tracing::warn!("sweep failed: {e}"),
+        Err(e) => Ok(vec![format!("sweep failed: {e}")]),
     }
-    Ok(())
 }

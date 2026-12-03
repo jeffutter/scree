@@ -29,12 +29,13 @@ pub mod tui;
 pub mod watch;
 pub mod web;
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use belay_core::Role;
 use belay_core::{Caller, Env, Style};
 use belay_core::{Diagnostics, FormatReport, RoleReport};
-use belay_core::{Format, FormatReason, RawText, Reply};
+use belay_core::{Format, FormatReason, RawText, Reply, Warning};
 use cli::{
     Command, CommentCommand, CriteriaCommand, DecisionCommand, DepCommand, ProjectCommand, Root,
     WebCommand,
@@ -43,6 +44,26 @@ use error::{Error, Result};
 use output::{GraphOut, ImportOut, RelinkOut, StreamsOut, SweepOut, json_out};
 use scope::ScopeSel;
 use ticket::ListRequest;
+
+/// Wrap a command result that may have gathered sweep advisories during its
+/// execution. On success the advisories become contract warnings on the reply.
+/// On failure they are written to stderr before the error, so the contract's
+/// rule holds: the error is the last thing on standard error.
+fn advised<T: belay_core::Render + 'static>(
+    cli: &belay_cli::Cli,
+    advisor: &RefCell<Vec<Warning>>,
+    result: Result<T>,
+) -> Result<Reply> {
+    match result {
+        Ok(value) => Ok(output::advised(value, &mut advisor.borrow_mut())),
+        Err(e) => {
+            for w in advisor.borrow_mut().drain(..) {
+                cli.warn(&w);
+            }
+            Err(e)
+        }
+    }
+}
 
 /// belay resolves a caller for any tool with a human role, which scree has.
 const HUMAN_ROLE: &str = "scree defines a human role, so belay resolves a caller";
@@ -199,9 +220,14 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
         env,
         cwd,
         project: project.as_deref(),
+        advisor: Default::default(),
     };
     match command.unwrap_or(Command::List(cli::ListArgs::default())) {
-        Command::List(args) => Ok(Reply::new(lifecycle::list(&mut conn, &ctx, args.into())?)),
+        Command::List(args) => advised(
+            cli,
+            &ctx.advisor,
+            lifecycle::list(&mut conn, &ctx, args.into()),
+        ),
         Command::Graph(a) => {
             let mut scope = ScopeSel::from(&a.scope);
             scope.with_project_override(project.as_deref(), cwd)?;
@@ -214,7 +240,10 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
                     "--format mermaid conflicts with --json or SCREE_FORMAT=json".into(),
                 ));
             }
-            sweep::sweep_auto(&mut conn, env, cwd, Some(&scope), None)?;
+            let advisories = sweep::sweep_auto(&mut conn, env, cwd, Some(&scope), None)?;
+            ctx.advisor
+                .borrow_mut()
+                .extend(advisories.into_iter().map(Warning));
             // A graph must not drop tickets silently, so there is no limit.
             let list_args = ListRequest {
                 status: a.status,
@@ -224,15 +253,32 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
                 limit: Some(u32::MAX),
                 ..ListRequest::default()
             };
-            let list = ticket::list(&conn, cwd, &list_args, &identity)?;
-            let g = graph::build(&list)?;
-            if a.format == cli::GraphFormat::Mermaid {
-                return Ok(Reply::new(RawText::line(&graph::render_mermaid(&g))));
+            let result = (|| -> Result<Reply> {
+                let list = ticket::list(&conn, cwd, &list_args, &identity)?;
+                let g = graph::build(&list)?;
+                if a.format == cli::GraphFormat::Mermaid {
+                    return Ok(output::advised(
+                        RawText::line(&graph::render_mermaid(&g)),
+                        &mut ctx.take_advisories(),
+                    ));
+                }
+                Ok(output::advised(
+                    GraphOut {
+                        graph: g,
+                        unicode: !a.ascii && output::use_unicode(env),
+                    },
+                    &mut ctx.take_advisories(),
+                ))
+            })();
+            match result {
+                Ok(reply) => Ok(reply),
+                Err(e) => {
+                    for w in ctx.take_advisories() {
+                        cli.warn(&w);
+                    }
+                    Err(e)
+                }
             }
-            Ok(Reply::new(GraphOut {
-                graph: g,
-                unicode: !a.ascii && output::use_unicode(env),
-            }))
         }
         Command::Streams(a) => {
             let mut scope = ScopeSel::from(&a.scope);
@@ -244,7 +290,10 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
             // about parallelism. resolve_where only widens past the current
             // Worktree in the all_worktrees branch (src/ticket.rs), so set it.
             scope.all_worktrees = true;
-            sweep::sweep_auto(&mut conn, env, cwd, Some(&scope), None)?;
+            let advisories = sweep::sweep_auto(&mut conn, env, cwd, Some(&scope), None)?;
+            ctx.advisor
+                .borrow_mut()
+                .extend(advisories.into_iter().map(Warning));
             // A plan must not drop tickets silently, so there is no limit.
             let list_args = ListRequest {
                 status: a.status,
@@ -254,15 +303,33 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
                 limit: Some(u32::MAX),
                 ..ListRequest::default()
             };
-            let list = ticket::list(&conn, cwd, &list_args, &identity)?;
-            let g = graph::build(&list)?;
-            let s = streams::build(&list, &g, a.agents)?;
-            Ok(Reply::new(StreamsOut {
-                streams: s,
-                unicode: !a.ascii && output::use_unicode(env),
-            }))
+            let result = (|| -> Result<Reply> {
+                let list = ticket::list(&conn, cwd, &list_args, &identity)?;
+                let g = graph::build(&list)?;
+                let s = streams::build(&list, &g, a.agents)?;
+                Ok(output::advised(
+                    StreamsOut {
+                        streams: s,
+                        unicode: !a.ascii && output::use_unicode(env),
+                    },
+                    &mut ctx.take_advisories(),
+                ))
+            })();
+            match result {
+                Ok(reply) => Ok(reply),
+                Err(e) => {
+                    for w in ctx.take_advisories() {
+                        cli.warn(&w);
+                    }
+                    Err(e)
+                }
+            }
         }
-        Command::Next(a) => Ok(Reply::new(lifecycle::next(&mut conn, &ctx, a.into())?)),
+        Command::Next(a) => advised(
+            cli,
+            &ctx.advisor,
+            lifecycle::next(&mut conn, &ctx, a.into()),
+        ),
         Command::Show { id } => Ok(Reply::new(lifecycle::show(&conn, &id)?)),
         Command::Export(a) => {
             let (format, reason) = cli.format();
@@ -304,7 +371,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
                 parent: a.parent,
                 blocked_by: a.blocked_by,
             };
-            Ok(Reply::new(lifecycle::add(&mut conn, &ctx, &input)?))
+            advised(cli, &ctx.advisor, lifecycle::add(&mut conn, &ctx, &input))
         }
         Command::Edit(a) => {
             let input = lifecycle::EditInput {
@@ -336,7 +403,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
                 Some(id) => lifecycle::StartInput::Id(id),
                 None => lifecycle::StartInput::Next { for_who: a.for_who },
             };
-            Ok(Reply::new(lifecycle::start(&mut conn, &ctx, input)?))
+            advised(cli, &ctx.advisor, lifecycle::start(&mut conn, &ctx, input))
         }
         Command::Reorder(a) => {
             let place = match (a.before, a.after, a.first) {
@@ -359,9 +426,11 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
                 &mut conn, &ctx, &a.id, handoff,
             )?))
         }
-        Command::Done { id, force, commits } => Ok(Reply::new(lifecycle::done(
-            &mut conn, &ctx, &id, force, &commits,
-        )?)),
+        Command::Done { id, force, commits } => advised(
+            cli,
+            &ctx.advisor,
+            lifecycle::done(&mut conn, &ctx, &id, force, &commits),
+        ),
         Command::Link { id, shas } => Ok(Reply::new(lifecycle::link(&mut conn, &ctx, &id, &shas)?)),
         Command::Tui | Command::Web { .. } | Command::Doctor => {
             unreachable!("handled before identity resolves")
@@ -425,7 +494,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
             Ok(Reply::new(t))
         }
         Command::Decisions(a) => {
-            let ctx = decision::Ctx {
+            let dctx = decision::Ctx {
                 cwd,
                 project: project.as_deref(),
             };
@@ -439,12 +508,27 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
             } else {
                 decision::QueueRequest::Open
             };
-            Ok(
-                match decision::queue(&mut conn, env, &ctx, ScopeSel::from(&a.scope), req)? {
-                    decision::QueueResult::Decided(q) => Reply::new(q),
-                    decision::QueueResult::Open(q) => Reply::new(q),
-                },
-            )
+            match decision::queue(
+                &mut conn,
+                env,
+                &dctx,
+                ScopeSel::from(&a.scope),
+                req,
+                &ctx.advisor,
+            ) {
+                Ok(decision::QueueResult::Decided(q)) => {
+                    Ok(output::advised(q, &mut ctx.take_advisories()))
+                }
+                Ok(decision::QueueResult::Open(q)) => {
+                    Ok(output::advised(q, &mut ctx.take_advisories()))
+                }
+                Err(e) => {
+                    for w in ctx.take_advisories() {
+                        cli.warn(&w);
+                    }
+                    Err(e)
+                }
+            }
         }
         Command::Decision(c) => {
             let ctx = decision::Ctx {

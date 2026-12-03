@@ -208,6 +208,156 @@ fn git_failing_skips_with_warning() {
     );
 }
 
+/// Create a fake git script that fails on `git worktree list` but passes
+/// through everything else, so the automatic sweep encounters a skip while
+/// scope detection still succeeds.
+fn fake_git_that_fails_on_worktree_list(dir: &Path) -> PathBuf {
+    let bin = dir.join("fakebin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let real_git = which_git();
+    let script = bin.join("git");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nfor arg in \"$@\"; do\n  if [ \"$arg\" = worktree ]; then exit 128; fi\ndone\nexec {} \"$@\"\n",
+            real_git.display()
+        ),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    bin
+}
+
+fn which_git() -> PathBuf {
+    let out = std::process::Command::new("sh")
+        .args(["-c", "command -v git"])
+        .output()
+        .expect("cannot find git");
+    PathBuf::from(String::from_utf8(out.stdout).unwrap().trim())
+}
+
+/// When the automatic sweep skips a Project (because git's worktree list
+/// fails), the advisory appears as a contract warning on stderr in both
+/// formats, independent of SCREE_LOG.
+#[test]
+fn sweep_advisory_is_contract_warning() {
+    for cmd_args in [
+        vec!["list"],
+        vec!["next"],
+        vec!["add", "x"],
+        vec!["start", "--next"],
+        vec!["graph"],
+        vec!["streams"],
+        vec!["decisions"],
+    ] {
+        for fmt in ["--json", "--text"] {
+            let e = env();
+            let repo = my_app(&e);
+            e.ok_at(&repo, &["add", "ticket", "--status", "ready"]);
+            let fake_bin = fake_git_that_fails_on_worktree_list(e.path());
+            let new_path = format!(
+                "{}:{}",
+                fake_bin.display(),
+                std::env::var("PATH").unwrap_or_default()
+            );
+            let mut args: Vec<&str> = cmd_args.to_vec();
+            args.push(fmt);
+            let out = e.run_env_at(&repo, &[("PATH", &new_path)], &args);
+            assert_eq!(
+                out.status.code(),
+                Some(0),
+                "{cmd_args:?} {fmt}: {:?}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            let stderr = Env::stderr(&out);
+            assert!(
+                stderr.contains("warning: sweep skipped MA:"),
+                "{cmd_args:?} {fmt} missing warning: {stderr}"
+            );
+            // stdout parses as JSON regardless of format flag.
+            if fmt == "--json" {
+                let _: Value = serde_json::from_slice(&out.stdout)
+                    .unwrap_or_else(|e| panic!("{cmd_args:?} bad json: {e}"));
+            }
+        }
+    }
+}
+
+/// The warning survives SCREE_LOG=off: it is a contract warning, not a log line.
+#[test]
+fn sweep_warning_survives_log_off() {
+    let e = env();
+    let repo = my_app(&e);
+    e.ok_at(&repo, &["add", "ticket", "--status", "ready"]);
+    let fake_bin = fake_git_that_fails_on_worktree_list(e.path());
+    let new_path = format!(
+        "{}:{}",
+        fake_bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let out = e.run_env_at(
+        &repo,
+        &[("PATH", &new_path), ("SCREE_LOG", "off")],
+        &["list"],
+    );
+    assert_eq!(out.status.code(), Some(0));
+    let stderr = Env::stderr(&out);
+    assert!(
+        stderr.contains("warning: sweep skipped MA:"),
+        "warning lost with SCREE_LOG=off: {stderr}"
+    );
+    // The info line is gone (it is a tracing event suppressed by off).
+    assert!(!stderr.contains("swept "), "info leaked: {stderr}");
+}
+
+/// With default logging, both the warning and the info line appear.
+#[test]
+fn sweep_warning_and_info_with_default_logging() {
+    let e = env();
+    let repo = my_app(&e);
+    let wt = e.populated(&repo, "feat");
+    close(&repo, &wt);
+    // Normal sweep: closed worktree produces info line, no skip → no warning.
+    let out = e.run_at(&repo, &["list"]);
+    assert_eq!(out.status.code(), Some(0));
+    let stderr = Env::stderr(&out);
+    assert!(
+        stderr.contains("swept 1 closed worktree"),
+        "missing info: {stderr}"
+    );
+    assert!(!stderr.contains("warning:"), "unexpected warning: {stderr}");
+}
+
+/// `scree sweep` reports skips in its own result and emits no duplicate
+/// `warning:` line.
+#[test]
+fn scree_sweep_has_no_duplicate_warning() {
+    let e = env();
+    let repo = my_app(&e);
+    e.ok_at(&repo, &["add", "ticket", "--status", "ready"]);
+    let fake_bin = fake_git_that_fails_on_worktree_list(e.path());
+    let new_path = format!(
+        "{}:{}",
+        fake_bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let out = e.run_env_at(&repo, &[("PATH", &new_path)], &["sweep"]);
+    // scree sweep exits 1 (Findings) because it skipped a project.
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = Env::stderr(&out);
+    assert!(
+        !stderr.contains("warning:"),
+        "scree sweep should not emit contract warnings: {stderr}"
+    );
+    // The skip is in stdout's JSON result.
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(!v["skipped"].as_array().unwrap().is_empty());
+}
+
 fn setup_closed(e: &Env) -> (PathBuf, PathBuf) {
     let repo = my_app(e);
     let wt = e.populated(&repo, "feat");
@@ -243,6 +393,12 @@ fn triggers() {
         assert!(
             Env::stderr(&out).contains("swept 1"),
             "{cmd}: {}",
+            Env::stderr(&out)
+        );
+        // A closed worktree is not a skip: no warning line.
+        assert!(
+            !Env::stderr(&out).contains("warning:"),
+            "{cmd} should have no warning: {}",
             Env::stderr(&out)
         );
         assert!(e.archived("MA-2"), "{cmd}");

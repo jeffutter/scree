@@ -1,6 +1,7 @@
+use std::cell::RefCell;
 use std::fmt::Write;
 
-use belay_core::{Category, Env, RawText, Render, Report, Status as Exit, Style, Warning};
+use belay_core::{Category, Env, RawText, Render, Reply, Report, Status as Exit, Style, Warning};
 
 use crate::cli::Status;
 use crate::error::{Error, Result};
@@ -96,13 +97,60 @@ impl ImportOut {
     }
 }
 
+/// A result with the advisories another part of the call gathered. The JSON
+/// and text bytes are the inner result's; only the warnings are added.
+pub struct Advisored<T> {
+    pub value: T,
+    pub warnings: Vec<Warning>,
+}
+
+impl<T: Report> Report for Advisored<T> {
+    fn status(&self) -> Exit {
+        self.value.status()
+    }
+    fn warnings(&self) -> &[Warning] {
+        &self.warnings
+    }
+}
+
+impl<T: Render> Render for Advisored<T> {
+    fn json(&self) -> serde_json::Result<String> {
+        self.value.json()
+    }
+    fn text(&self, style: &Style) -> String {
+        self.value.text(style)
+    }
+    fn raw(&self) -> Option<&[u8]> {
+        self.value.raw()
+    }
+}
+
+/// A reply with the advisories gathered during the call, taken once.
+pub fn advised<T: Render + 'static>(value: T, warnings: &mut Vec<Warning>) -> Reply {
+    Reply::new(Advisored {
+        value,
+        warnings: std::mem::take(warnings),
+    })
+}
+
+/// Drain advisories from `advisor` into immediate stderr writes, for a command
+/// that swept and then failed: the contract says the error is the last thing
+/// on standard error, so each advisory must precede it.
+pub fn drain_advisories(warn: &mut dyn FnMut(&Warning), advisor: &RefCell<Vec<Warning>>) {
+    for w in advisor.borrow_mut().drain(..) {
+        warn(&w);
+    }
+}
+
+/// What `sweep` did. Skipped Projects are reported in its own result and
+/// end the command with status 1 (`is_clean`); adding warnings here would
+/// print the same fact twice.
+pub struct SweepOut(pub sweep::Report);
+
 /// What `project relink` changed, as the JSON it prints.
 #[derive(belay_core::Report)]
 #[report(done)]
 pub struct RelinkOut(pub serde_json::Value);
-
-/// `sweep` ends with status 1 when it skipped a Project.
-pub struct SweepOut(pub sweep::Report);
 
 impl Report for ImportOut {
     fn status(&self) -> Exit {
@@ -125,6 +173,8 @@ impl Report for SweepOut {
             Exit::Findings
         }
     }
+    /// `scree sweep` reports skipped Projects in its result and exits 1;
+    /// adding contract warnings would print the same fact twice.
     fn warnings(&self) -> &[Warning] {
         &[]
     }
