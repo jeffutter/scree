@@ -10,24 +10,36 @@
 //! target of its own, so items only some binaries use are allowed to look dead.
 #![allow(dead_code)]
 
+use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 
 use serde_json::Value;
 
+/// Keys that the harness sweeps by prefix and then sets again on purpose.
+/// Command's env map holds one entry per key, so the override replaces the
+/// removal rather than adding to it; check (c) must account for this.
+const HARNESS_OVERRIDES: &[&str] = &["SCREE_DB", "GIT_CONFIG_GLOBAL"];
+
 /// Remove every parent variable whose key starts with `GIT_`, then pin
 /// `GIT_CONFIG_GLOBAL` to `/dev/null` so a host-level gitconfig cannot leak in.
 /// Applied after `isolated_command` (which already removes `GIT_DIR` and
 /// `GIT_WORK_TREE` by name) because scree's scope detection shells out to git.
 fn sweep_git(cmd: &mut Command) {
-    for (key, _) in std::env::vars_os() {
+    sweep_git_keys(cmd, std::env::vars_os().map(|(key, _)| key));
+    // Rust applies env/env_remove in order, so the override must come last.
+    cmd.env("GIT_CONFIG_GLOBAL", "/dev/null");
+}
+
+/// Remove each key that starts with `GIT_`. Split from [`sweep_git`] so the
+/// prefix logic can be proved over synthetic keys the host does not export.
+fn sweep_git_keys(cmd: &mut Command, keys: impl Iterator<Item = OsString>) {
+    for key in keys {
         if key.as_encoded_bytes().starts_with(b"GIT_") {
             cmd.env_remove(key);
         }
     }
-    // Rust applies env/env_remove in order, so the override must come last.
-    cmd.env("GIT_CONFIG_GLOBAL", "/dev/null");
 }
 
 /// An isolated scree command: belay's scrub list plus the git sweep.
@@ -374,6 +386,18 @@ fn list_args<'a>(args: &[&'a str]) -> Vec<&'a str> {
 /// every parent `GIT_*`, overrides land where expected, and the working
 /// directory is the temp dir. Called by `spawn_is_scrubbed` in tests/spawn.rs.
 pub fn assert_spawn_is_scrubbed() {
+    // Pin regressions: set the variables that caused the original bug so the
+    // test catches them even on a clean host. Relies on nextest giving each
+    // test its own process (see tests/cli.rs:108 for precedent).
+    // SAFETY: nextest isolates each test in its own process; no other thread
+    // reads the environment concurrently.
+    unsafe {
+        std::env::set_var("SCREE_DB", "/tmp/host_leak_sentinel.db");
+        std::env::set_var("GIT_CONFIG_GLOBAL", "/tmp/host_leak_sentinel.gitconfig");
+        std::env::set_var("SCREE_SENTINEL", "host_value");
+        std::env::set_var("GIT_SENTINEL", "host_value");
+    }
+
     let e = Env::new();
     let cmd = e.cmd(&["list"]);
     let mut removed: Vec<String> = Vec::new();
@@ -418,27 +442,65 @@ pub fn assert_spawn_is_scrubbed() {
         );
     }
 
-    // (c) Every parent SCREE_*/GIT_* key is removed and none set.
+    // (c) Every parent SCREE_*/GIT_* key is either removed (prefix sweep)
+    //     or, for the two HARNESS_OVERRIDES, present in set with the harness
+    //     value rather than the parent's. Command keeps one entry per key,
+    //     so the override replaces the removal.
     for (key, _) in std::env::vars_os() {
         let s = key.to_string_lossy().into_owned();
+        if HARNESS_OVERRIDES.contains(&s.as_str()) {
+            // Must be set with the harness value, not the parent's.
+            continue;
+        }
         if s.starts_with("SCREE_") || s.starts_with("GIT_") {
             assert!(removed.contains(&s), "{s} not swept");
             assert!(!set.iter().any(|(k, _)| *k == s), "{s} set for child");
         }
     }
 
-    // (d) A sentinel GIT_*/SCREE_* key the host does not export is still
-    //     removed when it appears in the parent env. We prove this through
-    //     the prefix logic: isolated_command sweeps SCREE_*, sweep_git sweeps
-    //     GIT_*. Check both mechanisms cover sentinels.
+    // Assert the HARNESS_OVERRIDES carry the harness values, not the parent's.
+    let db_expected = e.db().to_string_lossy().into_owned();
+    assert!(
+        set.iter()
+            .any(|(k, v)| k == "SCREE_DB" && v == &db_expected),
+        "SCREE_DB must be the harness temp db, not the parent value"
+    );
+    assert!(
+        set.iter()
+            .any(|(k, v)| k == "GIT_CONFIG_GLOBAL" && v == "/dev/null"),
+        "GIT_CONFIG_GLOBAL must be /dev/null, not the parent value"
+    );
+
+    // (d) Prove the prefix sweep covers synthetic keys through the seams.
+    //     sweep_git_keys over GIT_SENTINEL must produce a removal.
     {
         let mut probe = Command::new("true");
-        sweep_git(&mut probe);
-        // sweep_git only removes keys actually in the parent env, so we cannot
-        // test a synthetic GIT_SENTINEL directly. Instead verify the mechanism
-        // works on real GIT_ keys: at minimum GIT_DIR should appear.
-        // The full proof is (c) above over the real parent env.
+        sweep_git_keys(&mut probe, std::iter::once(OsString::from("GIT_SENTINEL")));
+        assert!(
+            probe
+                .get_envs()
+                .any(|(k, v)| v.is_none() && k == "GIT_SENTINEL"),
+            "sweep_git_keys must remove GIT_SENTINEL"
+        );
+        // A non-GIT_ key must not be touched.
+        let mut probe2 = Command::new("true");
+        sweep_git_keys(&mut probe2, std::iter::once(OsString::from("NOT_GIT_KEY")));
+        assert!(
+            !probe2.get_envs().any(|(k, _)| k == "NOT_GIT_KEY"),
+            "sweep_git_keys must not remove non-GIT_ keys"
+        );
     }
+
+    // SCREE_SENTINEL and GIT_SENTINEL (set at the top) must appear as removals
+    // in the harness command, proving both prefix sweeps work end-to-end.
+    assert!(
+        removed.contains(&"SCREE_SENTINEL".to_string()),
+        "SCREE_SENTINEL must be swept by belay's prefix removal"
+    );
+    assert!(
+        removed.contains(&"GIT_SENTINEL".to_string()),
+        "GIT_SENTINEL must be swept by sweep_git"
+    );
 
     // (e) Working directory is the environment dir.
     assert_eq!(
