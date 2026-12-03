@@ -3,9 +3,18 @@
 Things belay lacks or does differently from what scree needs, found while
 porting. Each entry: tried / expected / happened / suggested fix. Entries under "Clippy lint exceptions (SCR-78)" were fixed in belay.
 
-Baseline binary (built from e7631fa, version 0.8.0), for behavior diffs in
-later tickets: `/tmp/claude-1000/-home-jeffutter-src-scree/4a86d505-a1d1-4156-ba4b-30087152be0d/scratchpad/scree-old/target/debug/scree`
-(rebuild with `git archive e7631fa | tar -x -C <dir>` then `cargo build`).
+Belay is locked at `471d7ce5dbeeace5c14df3684a5aaef2d994a7af`. Six places name
+that revision: `Cargo.toml` (`rev = "471d7ce"`), `Cargo.lock` (eight belay
+packages, all `#471d7ce5...`), `flake.lock` (node `belay`), and the three CI
+workflows (`ci.yml`, `cd.yml`, `audit.yml`) which use the full sha after `@`.
+The `belay-pins` check (`flake.nix:98-122`) compares `flake.lock`'s rev against
+every `git+` source in `Cargo.lock` and against the `@<rev>` in each workflow;
+it covers `Cargo.toml` only indirectly, through `Cargo.lock`. Every *lock*
+statement below points here instead of repeating a hash.
+
+Baseline binary (built from scree commit `e7631fa`, "chore: Release scree version
+0.8.0"), for behavior diffs in later tickets: rebuild with `git archive e7631fa | tar -x -C <dir>` then `cargo build`.
+The path used at the time was a session scratchpad that may be gone.
 
 ## `--project` is not a shared flag
 
@@ -34,21 +43,30 @@ later tickets: `/tmp/claude-1000/-home-jeffutter-src-scree/4a86d505-a1d1-4156-ba
 
 - Happened: it prints lines, but only because belay crates are listed as
   dependents of duplicated third-party crates (`signal-hook` 0.3.18 and 0.4.6,
-  `syn` 2 and 3). Every belay crate resolves to one revision (the one Cargo.lock
-  names); `cargo tree -d | grep '^belay'` is empty.
+  `syn` 2 and 3). Every belay crate resolves to one revision (see lock statement
+  above); `cargo tree -d | grep '^belay'` is empty.
 - `cargo tree -i rusqlite` shows one version, 0.43.0, shared with
   `belay-sqlite`.
 
 ## Unused dependency warnings
 
-- `belay-skill`, `belay-sqlite`, `belay-git` and `belay-discovery` give
-  cargo's `unused_dependencies` manifest warning until later tickets use them.
+- Resolved: `belay-skill`, `belay-sqlite`, `belay-git` and `belay-discovery` are
+  all used now (`src/skill.rs:8`, `src/db.rs:22,30`,
+  `src/lifecycle.rs:228` + `src/tui/state.rs:15`, `src/web/control.rs:12`);
+  `cargo check --all-targets` is quiet.
 
 ## Export, import, graph, streams (SCR-57)
 
-- `export` writes raw JSON bytes of the export file and `graph --format mermaid` writes plain text; both stay `Outcome::Print` strings in the adapter, not belay `Render` types. Note for the results ticket (SCR-60): decide whether to wrap them.
+- `export` writes JSON through `json_out` → `RawText::done` behind `Reply`
+  (`src/lib.rs:352`), and `graph --format mermaid` writes plain text via
+  `RawText::line` (`src/lib.rs:261`). Neither is an `Outcome::Print` string
+  anymore.
 - `import` exits 1 when it skipped records (`report.warning()`): a result with Findings status in the results ticket.
-- `import::read(path)` became `import::parse(text, name)`; the adapter reads the file. `graph --format mermaid` conflicting with `--json` stays a usage error in the adapter. No behavior change observed; the four test files pass unchanged.
+- `import` reads in three steps: `ByteSource::resolve` for stdin
+  (`src/lib.rs:356`), `import::load` for a path (`src/import.rs:43`),
+  `import::parse` for the DOM (`src/import.rs:193`). See the ByteSource section
+  below. `graph --format mermaid` conflicting with `--json` stays a usage error
+  in the adapter. No behavior change observed; the four test files pass unchanged.
 
 ## Forcing a Role (SCR-58)
 
@@ -56,25 +74,43 @@ later tickets: `/tmp/claude-1000/-home-jeffutter-src-scree/4a86d505-a1d1-4156-ba
 - Expected: a setter or constructor option on the caller.
 - Happened: none found; `cli.caller()` reflects flags and env only. The override stays in the adapter: `identity::resolve(Some(Role::Human), ...)` in `src/lib.rs` before `start_web` / `start_tui`.
 - Suggested fix: optional `Cli::caller_with_role(Role)`; not required.
-- Resolved (SCR-76): belay commit 700505b added `Cli::caller_with_role`; scree's web and tui use it (tui only when the caller did not state a Role).
-- Sweep warnings still go to stderr from `sweep::sweep_auto` (reason written at the call): they are advisory and not part of any command's result.
-- Resolved (SCR-94): sweep advisories are now contract warnings carried through `Report::warnings`, independent of `SCREE_LOG`. The info line stays a tracing event.
+- Resolved (SCR-76/SCR-94): `identity::resolve` is gone. Web uses
+  `cli.caller_with_role(Role::Human)` (`src/lib.rs:199`); tui uses it only when
+  no Role was stated (`src/lib.rs:137-146`). Sweep advisories are contract
+  warnings carried through `Report::warnings` (`src/sweep.rs:275-279` mapped at
+  `src/lib.rs:244-246`), independent of `SCREE_LOG`. The info line stays a
+  tracing event. Known hole: the tui start path drops those advisories — SCR-103.
 
 ## Errors (SCR-59)
 
 - `ErrorBody::new` appends the source chain, so `Error::Db` and `Error::Io` now carry a fixed text ("database error", "I/O error") and the cause follows; messages read "database error: <rusqlite text>".
-- `Cli::finish` needs a `Render` type for the success side even when a command only failed (unreadable cwd, a failing old command). `src/main.rs` uses an uninhabited `Nothing` type until commands have real results. Suggested fix: a `Cli::fail(&E) -> ExitCode` method.
+- `Cli::finish` needs a `Render` type for the success side even when a command
+  only failed (unreadable cwd, a failing old command). There is no uninhabited
+  `Nothing` type; `src/main.rs:16-18` turbofishes
+  `cli.finish::<belay_core::Reply, _>` for the unreadable-cwd path. `Cli::fail`
+  is still absent in belay at the locked revision (only `finish`,
+  `belay-cli/src/output.rs:44`) — keep it as the suggested fix. Note
+  `Error::detail()` (`src/error.rs:82`) is scree's chain renderer since SCR-90.
 - Accepted (SCR-77): `Error::Db` is gone. A bare `rusqlite::Error` converts into `Error::Database(belay_sqlite::Error)`, whose own `From<rusqlite::Error>` picks `Busy` or `Sqlite`; scree no longer repeats the busy/locked check. The message still reads "database error: <cause>".
 - SCR-90: scree keeps wrapped causes in the source chain via `Error::caused(category, message, source)` instead of interpolating them into the message string. The interpolation workaround is gone; belay's `ErrorBody` renders "message: cause" from the chain.
 
 ## Results as Report and Render (SCR-60)
 
-- Every result is a `Render` type behind `belay_core::Reply` (a boxed `dyn Render`; plain text uses `belay_core::RawText`), and `main` ends with `cli.finish(scree::run(...))`. `Outcome` and `output::decide_format` are gone.
+- Every result is a `Render` type behind `belay_core::Reply` (a boxed `dyn
+  Render`; plain text comes from each result's `text()`, not `RawText`).
+  `RawText` is the raw-bytes type (`belay-core/src/render.rs:63`). `Outcome` and
+  `output::decide_format` are gone.
 - Tried: `Render` for text that can be empty (empty list, graph with nothing). Expected: the old blank line. Happened: belay writes nothing for empty text. Accepted (SCR-77): scree's `"\n"` shim is removed, so an empty list, graph, streams or sweep writes nothing in text. The belay contract check wants non-empty text from its `ok` command, so `tests/contract.rs` uses `streams` (which always prints a header) instead of `list`. Suggested fix: say in `docs/contract.md` that empty text is written as nothing.
 - Tried: `Report::warnings` for import. Happened: belay writes `warning: <text>` itself, so `import::Report::warning()` no longer carries the prefix; stderr is byte-identical.
 - Observed difference: `export --text` still refuses, but the error is now written in text (`error: ...`) because the error format follows the chosen format. This is the table row "Parse errors follow the JSON or text error contract" in spirit; add it to the table if it is not covered.
-- The bare-`scree` hint under a human list (`hint: run scree --help`) was unreachable since `main` answers a bare call with help; the code is removed here. SCR-72 restores bare listing and must add the hint back.
-- `export`, `graph --format mermaid`, `skill` and the quiet commands use raw bytes (`Render::raw`), the same in both formats.
+- The bare-`scree` hint under a human list (`hint: run scree --help`) was unreachable since `main` answers a bare call with help; the code is removed here. SCR-72 restored bare listing (`src/main.rs:22-29`, `src/lib.rs:225`) but never brought the `hint: run scree --help` line back — a bare human list prints without it. This is an open product gap, not a plan.
+- Export writes its JSON through `json_out` → `RawText::done`, so a value that
+  cannot serialize is exit 1, not silence (SCR-91). `graph --format mermaid`
+  uses `RawText::line`; `skill` returns belay's `Generated`; `tui`/`web` return
+  `RawText::empty()` (`src/lib.rs:148,201`); the quiet commands print nothing
+  because their text is empty. `Render::raw` still exists as a trait method with
+  a `None` default (`belay-core/src/render.rs:19`) — what SCR-84 deleted was the
+  `raw` arm of scree's `render!` macro, not the method.
 
 ## Long text arguments (SCR-62)
 
@@ -86,7 +122,7 @@ later tickets: `/tmp/claude-1000/-home-jeffutter-src-scree/4a86d505-a1d1-4156-ba
 - Usage lines list a required text group first: `scree comment add [OPTIONS] <BODY|--body-file <PATH>> <ID>`, though the positional order is still `ID BODY`. Cosmetic; clap renders required groups before positionals.
 - A text positional's arg id is `<name>_inline`; the generated reference already shows the value name, and `src/skill.rs` has no `_inline` handling (SCR-77 checked `scree skill` for `_INLINE`: none).
 - A stdin that is a terminal is now refused (`cannot read standard input from a terminal`); the old code read the terminal. Covered by "Text input" differences; worth a line in the table.
-- Limits chosen: description, plan, handoff, evidence, comment body, rationale 1 MiB; criterion, reason, question, option, answer 64 KiB; title 4 KiB. `--title -` and `add -` read stdin (TitlePositional and TitleFlag support `-`), so the old `add -` still works; titles have no `--title-file`.
+- Limits chosen: description, plan, handoff, evidence, comment body, rationale 1 MiB; criterion, reason, question, option, answer 64 KiB; title 4 KiB (`src/cli.rs:19-102`). `import FILE` now also accepts `-` for stdin via `ByteSource` (SCR-87), superseding the old "path only" note. `--title -` and `add -` read stdin (TitlePositional and TitleFlag support `-`), so the old `add -` still works; titles have no `--title-file`.
 
 ## Database port: `.migrate.lock` file and error wording
 
@@ -104,15 +140,15 @@ later tickets: `/tmp/claude-1000/-home-jeffutter-src-scree/4a86d505-a1d1-4156-ba
 - Behavior differences observed, in addition to the design doc's "Submodule scope changes" row:
   - Git cannot start (empty `PATH`): `scope::detect` now returns an error, exit 8 (storage), nothing written. The old binary read it as "no repository" and used `LOCAL`; `scree sweep` used to skip every Project with a warning and exit 1, now exits 8. The design doc's table has no row for this; the ticket asks for exit 8. Suggested table row: "Git that cannot run is a storage error, not 'outside a repository'".
   - A directory that does not exist: resolved (SCR-82). `belay_git::detect` returns `Scope::None`, which is what `--project-root`, `sweep --project` and `project relink` need to fall back to a lookup by stored path.
-  - Linked worktree of a `--separate-git-dir` repo without `core.worktree`: Unscoped (LOCAL), as the table says (cairn's row); scree's test `separate_git_dir_worktree_without_core_worktree_is_unscoped` pins it. With `core.worktree` set, scope is unchanged.
+  - Linked worktree of a `--separate-git-dir` repo without `core.worktree`: Unscoped (LOCAL), as the table says (cairn's row); scree's test named in the third sub-bullet no longer exists; the case is pinned in belay instead (`belay-git/tests/scope.rs:253`, `Scope::None`). With `core.worktree` set, scope is unchanged.
 - Stored Project roots checked against belay-git on a `sqlite3 .backup` copy of the real database: all 6 roots detect to themselves as `Checkout` (colmena, cairn, human-ai-cli, scree, windmill, /tmp/sttest).
-- Resolved (SCR-82): `belay_git::head`, `resolve_commit` and `worktrees` replace `scope::head`, `scope::resolve_commit` and the git call in `sweep::open_worktrees`; scree uses `belay_git::Scope` (`None`, not `Unscoped`). `sweep.rs` keeps its guard that the root is in git's list, so an empty list skips the Project.
+- Resolved (SCR-82): `belay_git::head`, `resolve_commit` and `worktrees` replace `scope::head`, `scope::resolve_commit` and the git call in `sweep::open_worktrees`; scree uses `belay_git::Scope` (`None`, not `Unscoped`). `sweep.rs` keeps its guard that the root is in git's list (`src/sweep.rs:108-111`), so an empty list skips the Project.
 - `sweep.rs` lists worktrees with `git worktree list` and does not use `detect`, so a scope-class change cannot archive tickets.
 
 ## Server discovery with belay-discovery (SCR-65)
 
-- Wire shape: the status reply is now `{version, pid, port, url}` (old: `{port, url}`). `scree web status` prints it unchanged in JSON; `--text` still prints the bare URL.
-- Cross-version, checked with the baseline binary (built from e7631fa) on temp databases:
+- Wire shape: the status reply is now `{version, pid, port, url}` (old: `{port, url}`). `scree web status` prints it unchanged in JSON; `--text` prints the bare URL through `StatusText` (`src/web/control.rs:26-29`). `scree doctor` reports server presence with `belay_discovery::report` (`src/lib.rs:183-186`).
+- Cross-version, checked with the baseline binary (built from scree commit `e7631fa`) on temp databases:
   - New server, OLD `web status`: prints `{"port":N,"url":"..."}` and exits 0. The old reader ignores the extra `version` and `pid` fields. No incompatibility.
   - OLD server, new `web status`: prints `{"port":N,"url":"..."}` and exits 0. belay's `ServerStatus` makes `version` and `pid` optional and omits them when absent, so a missing field is not an error. Difference: the output has no `version` or `pid` keys for an old server.
   - The socket is mode `srw-------` and sits at `<db>.sock`; the lock is `<db>.sock.lock` and is never removed (as before).
@@ -122,7 +158,7 @@ later tickets: `/tmp/claude-1000/-home-jeffutter-src-scree/4a86d505-a1d1-4156-ba
   - A path too long for a socket: the server fails to start (exit 8), `web status` reports no server (exit 3), as before apart from the exit code.
   - The socket is bound after the TCP listener, as belay documents, and removed after the listener stops. Clients that connect before the answerer runs wait for it; the old server accepted from a thread at once.
 - Nothing missing from belay-discovery was found. One gap in belay's own error text: `AlreadyServing` says "a server is already serving <db>" and carries the holder's status only as an untyped map, so scree reads `url` out of the map by name.
-- Who depends on the `web status` shape: `nix/home-module.nix` only mentions it in comments and option text (no parsing); the Herdr mod (`herdr/scree/mods/scree/main.js`) does not call it. Neither needs a change for the new shape; the Nix ticket may still want to update its wording.
+- Who depends on the `web status` shape: `nix/home-module.nix` mentions `web status` in comments only (line 9); the Herdr mod (`herdr/scree/mods/scree/main.js`) never calls it. Neither needs a change for the new shape.
 
 ## The skill reference drops required-one-of groups and keeps unused exit rows
 
@@ -136,8 +172,14 @@ later tickets: `/tmp/claude-1000/-home-jeffutter-src-scree/4a86d505-a1d1-4156-ba
   `7` (timed out) row, which scree never returns. The `--criterion` help lost
   the sentence that a question goes in `decision add` (belay's text type owns the
   help); `workflow.md` already says it.
-- Fixed in belay but not yet in scree (SCR-77, belay commit 25e4694, local in `~/src/belay`, not pushed): `belay-skill`'s usage line now writes a required group made only of flags as `<--a|--b>`, so `scree reorder <ID> <--before <BEFORE>|--after <AFTER>|--first|--last>` and `scree move <ID> <--worktree <WORKTREE>|--root>`. Once that commit is pushed and scree re-locked (`nix flake update belay`, `cargo update -p belay-core` and the other belay crates), remove the one-of wording from the `Reorder` and `Move` descriptions in `src/cli.rs` and accept the skill snapshot. Verified with a temporary `[patch]` to the local belay: both usage lines render as above and all 738 tests passed after accepting the snapshot.
-- Still open: the `7` (timed out) exit row; the `--criterion` sentence is restored by scree (SCR-74).
+- Resolved: the locked belay renders both group usage lines correctly
+  (`src/snapshots/scree__skill__tests__snapshot.snap:262,272`). But the
+  prescribed cleanup was never done: `src/cli.rs:638,641` still say "give exactly
+  one of ..." in the descriptions, so the rule is stated twice in the reference.
+  That duplication remains open. The `7` (timed out) row is still emitted
+  unconditionally by belay (`belay-core/src/exit.rs:59-65`) and scree still never
+  returns it (`src/error.rs:98-111`) — open. The `--criterion` sentence is
+  restored (SCR-74, `src/cli.rs:44-50`, snapshot line 144).
 
 ## Reference lists a subcommand group only when it has a record
 
@@ -154,13 +196,13 @@ later tickets: `/tmp/claude-1000/-home-jeffutter-src-scree/4a86d505-a1d1-4156-ba
 - New: an assertion that the host is macOS or Linux. Same: unit text, `SCREE_DB`, `PATH` (git first, `path = pkgs: [ pkgs.git ]`), `Restart=always`, `RestartSec=5` (`restartSec = "5"`), log file names. The rendered Linux unit has one `ExecStart` line (read from `checks.x86_64-linux.home-module`).
 - `homeManagerModules.default` is now `import ./nix/home-module.nix { inherit self belay; }` because the module needs belay's `lib`.
 - `mkTool` `src` must be a fileset; scree lists `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `src`, `tests`, `skill` and `docs` (`src/web/assets.rs` includes `docs/design-system/tokens.css`).
-- Flake inputs: `belay` follows scree's `nixpkgs`, `flake-utils`, `rust-overlay`, `crane` and `home-manager`. It is locked in `flake.lock` at the revision Cargo.lock names. After a belay history rewrite, re-lock with `nix flake update belay` and `cargo update -p belay-core`.
+- Flake inputs: `belay` follows scree's `nixpkgs`, `flake-utils`, `rust-overlay`, `crane` and `home-manager`. It is locked in `flake.lock` at the revision named in the lock statement above. After a belay history rewrite, re-lock with `nix flake update belay` and `cargo update -p belay-core`.
 - Fixed in scree, not belay: the web request log lost the cause of a 500 (`storage: database error` with no "not a database") because `Error::Db` has fixed text. `src/web/error.rs` now logs `belay_core::ErrorBody::new(&err).message`, the text plus the cause chain; `tests/web_live.rs unreadable_database_is_a_generic_500_and_the_detail_is_logged` passes again.
-- Untracked files are invisible to a flake build, so `git add -N` was run on the new files (`clippy.toml`, `src/lifecycle.rs`, `src/notes.rs`, `tests/specs.rs`, `docs/belay-findings.md`) for `nix flake check`. Nothing was committed.
+- Untracked files are invisible to a flake build, so `git add -N` was run on the new files (`clippy.toml`, `src/lifecycle.rs`, `src/notes.rs`, `tests/specs.rs`, `docs/belay-findings.md`) for `nix flake check`. Use the same trick for future untracked files.
 
 ## Parity run (SCR-70)
 
-The port was checked with a one-off parity script (removed once the port settled, SCR-79; it is in the history before that commit), which ran 142 scripted steps against the baseline binary and the new one, each on its own temp database, and diffed exit status, stdout and stderr after normalising timestamps, UUIDs, paths and shas. It also compared the command inventory (47 commands) and every command's long flags, and checked that the new binary's error stream is JSON unless `--text` was given. Result on this tree: zero unclassified differences in both modes. `tests/contract.rs` runs `belay_test::check_binary` plus the conflict (exit 5), refusal (exit 4), not-found (exit 3) and human-only role cases, each checking that a failure changes nothing.
+The port was checked with a one-off parity script (removed in SCR-79; it is in the history before that commit), which ran 142 scripted steps against the baseline binary and the new one, each on its own temp database, and diffed exit status, stdout and stderr after normalising timestamps, UUIDs, paths and shas. At the time of the parity run it compared the command inventory (47 commands) and every command's long flags, and checked that the new binary's error stream is JSON unless `--text` was given. Result on this tree: zero unclassified differences in both modes. `tests/contract.rs` runs `belay_test::check_binary` plus the conflict (exit 5), refusal (exit 4), not-found (exit 3) and human-only role cases, each checking that a failure changes nothing.
 
 Differences observed, all classified (suggested rows for the design doc's "Behavior that changes" table):
 
@@ -175,23 +217,63 @@ Schema compatibility, on a `sqlite3 .backup` copy of the real database, in both 
 
 Consumers checked, report only: `herdr/scree/mods/scree/main.js` parses the last JSON error line and only matches message text for "no project"/"no binary", so the JSON usage errors and exit 8 do not change its behavior; `ralph-scree` and `talus` (home-manager `pi-extensions`) use exit 5 and exit 3 only; nothing found depends on exit 6, the `database` code or the `web status` output shape. The installed scree skill text in home-manager does not mention exit 6.
 
+The tree now has 42 leaf commands and 743 tests.
+
 ## Error Display carries no cause outside the CLI (SCR-73, SCR-75)
 
 - Tried: fixed `Error::Db` / `Error::Io` text ("database error", "I/O error") with the cause appended by `belay_core::ErrorBody::new`.
 - Expected: every surface shows the cause, as the old `database error: {0}` did.
-- Happened: only the CLI error path goes through `ErrorBody`. The web 500 log was fixed in SCR-68 (`src/web/error.rs`); the TUI status line (`src/tui/effects.rs`, about 23 `e.to_string()` sites) still shows only "database error". Tracked as SCR-73 and SCR-75.
+- Happened: only the CLI error path goes through `ErrorBody`. The web 500 log was fixed in SCR-68 (`src/web/error.rs`); the TUI status line (`src/tui/effects.rs`, about 23 `e.to_string()` sites) still showed only "database error". Tracked as SCR-73 and SCR-75.
 - Suggested fix: a belay helper that renders an error with its source chain (`ErrorBody::new(&e).message` as a plain function, e.g. `belay_core::display_chain`), so adapters other than the CLI do not rebuild it.
+- Resolved (SCR-73/75/90): the TUI maps errors through `e.detail()` (19 sites in `src/tui/effects.rs`, no error `to_string()` left) and the web log uses `ErrorBody::new(e).message` (`src/web/error.rs:46`). Belay still offers no `display_chain` helper; the ask lives in SCR-101's orbit.
 
 ## Help text of a text type (SCR-74)
 
 - Tried: `RepeatedText` for `--criterion`.
-- Happened: the help lost "repeatable" and the sentence sending questions to `decision add`; the generated skill has one fewer `decision add` mention. Tracked as SCR-74.
+- Happened: the help lost "repeatable" and the sentence sending questions to `decision add`; the generated skill had one fewer `decision add` mention. Tracked as SCR-74.
 - Suggested fix: let a text type take extra help text (or a suffix) from the tool.
+- Resolved (SCR-74): the `--criterion` sentence is restored (`src/cli.rs:44-50`, snapshot line 144). The belay-side ask (extra help text on a type) stays open.
 
 ## Bare invocation (SCR-72)
 
-- Happened: `Cli`'s help-on-no-command path answers a bare call before the tool can apply its own rule (list tickets for a human on a TTY). scree's skeleton `main` returned help and exit 2. Tracked as SCR-72.
+- Happened: `Cli`'s help-on-no-command path answered a bare call before the tool could apply its own rule (list tickets for a human on a TTY). scree's skeleton `main` returned help and exit 2. Tracked as SCR-72.
 - Suggested fix: document that the tool must handle `command == None` itself, or offer a hook for a default command.
+- Resolved (SCR-72): `src/main.rs:22-29` checks for a bare call and lets a human at a terminal fall through to `Command::List` (`src/lib.rs:225`). The belay-side ask (a default-command hook) stays open.
+
+## SCREE_FORMAT bypassed the format checks (SCR-86)
+
+- Tried: `globals.json` and `globals.text` reported "JSON" for a pipe or an agent marker, so `export` and `graph --format mermaid` refused on a default rather than an explicit choice.
+- Expected: those two commands should refuse only when the caller explicitly chose the conflicting format, not when it came from an environment default.
+- Happened: `cli.format()` now returns `(Format, FormatReason)` and both arms refuse only on `Flag | Variable` (`src/lib.rs:231-246`, `src/lib.rs:335-342`). Regression tests in `tests/graph.rs` and `tests/export.rs`; `docs/cli.md` names both sources.
+- Resolved (SCR-86).
+
+## Web HTTP statuses duplicated belay's category table (SCR-85)
+
+- Tried: scree kept its own per-variant match mapping error categories to HTTP status codes.
+- Expected: one source of truth for the category-to-status mapping.
+- Happened: `Category::http_status` is the single source (`src/web/error.rs:18`, used at `src/web/error.rs:49`). The response status and the log kind both derive from the category, and a Busy error answers 503 everywhere, matching the CLI's exit 8.
+- Resolved (SCR-85).
+
+## import read files but not stdin (SCR-87)
+
+- Tried: the import positional was a plain `PathBuf`, so `scree import -` failed, and scree had its own byte rules for reading stdin.
+- Expected: `scree import -` should read stdin like every other text argument.
+- Happened: `belay_cli::ByteSource` owns the byte rules (`src/cli.rs:296`; `-` reads stdin to 16 MiB, terminal stdin refused) and `import::load` handles the unchecked path branch (empty path, over-limit, non-UTF-8). Cross-ref the ByteSource ask in SCR-101 (1).
+- Resolved (SCR-87).
+
+## The colour rule and the Unicode rule lived twice (SCR-88, SCR-89)
+
+- Tried: `output::use_color` and a second copy in `src/tui/theme.rs` decided colour; `graph::use_unicode` and another heuristic in theme.rs decided glyphs, with different defaults.
+- Expected: one predicate per decision, threaded from the CLI.
+- Happened: `Cli::style()` is threaded into the TUI (`src/lib.rs:147`) and `output::use_unicode` (`src/output.rs:527`) is the one predicate — unset locale means Unicode, `TERM=dumb`/`TERM=linux` force ASCII. `tests/common/mod.rs` scrubs `TERM`/`LANG`/`LC_ALL`/`LC_CTYPE` so results do not depend on the host. Remaining ask: a `Style` constructor from an `Env` (SCR-101 (3)) for surfaces that never hold a `Cli`.
+- Resolved (SCR-88, SCR-89).
+
+## Diagnostics went unused (SCR-93)
+
+- Tried: belay's `Diagnostics` struct existed with no tool filling it.
+- Expected: a diagnostic command that reports how the current call is configured.
+- Happened: `scree doctor` now answers role, format, database, scope and server through it (`src/lib.rs:166-188`), with `DATABASE.report` never opening the file. Two follow-ups found since: SCR-104 (doctor leaves `-wal` and `-shm` beside a database its docs say it never opens) and SCR-106 (`database.problem` text comes from belay's sentence, so a reword breaks scree's CI).
+- Resolved (SCR-93).
 
 ## Candidates confirmed or dropped
 
@@ -201,14 +283,22 @@ Consumers checked, report only: `herdr/scree/mods/scree/main.js` parses the last
 - rusqlite version alignment: confirmed one version, 0.43.0, shared with `belay-sqlite`.
 - `mkServiceModule` option coverage: no option lost; description text lost (SCR-68).
 - Title positional and `-` stdin: works, `add -` still reads stdin; titles have no `--title-file` (Long text arguments).
+- SCREE_FORMAT bypassed format checks: confirmed, fixed (SCR-86).
+- Web HTTP statuses duplicated belay's category table: confirmed, fixed (SCR-85).
+- Import read files but not stdin: confirmed, fixed (SCR-87).
+- Colour and Unicode rules lived twice: confirmed, fixed (SCR-88, SCR-89).
+- Diagnostics went unused: confirmed, fixed (SCR-93).
+- Duplicate one-of wording in `src/cli.rs:638,641`: open.
+- Unused `7` (timed out) exit row in the skill reference: open.
 
 ## Not done / unverified
 
-- Nothing is committed, tagged or pushed by the port; all changes are working-tree only (some files are `git add -N` for the flake build).
+- Everything is committed on main; the port landed across SCR-55..SCR-99.
 - The new binary was never run on the real database; compatibility was checked on `sqlite3 .backup` copies and temp databases only.
 - macOS: the launchd path of `mkServiceModule` was not run; only the Linux unit text was read back from `checks.x86_64-linux.home-module`.
-- Open follow-ups: SCR-72, SCR-73, SCR-74, SCR-75 (each a regression or gap found here, not yet fixed).
-- Design doc "Behavior that changes" table: the suggested rows above (git cannot run, discovery exit 8, non-UTF-8 stdin exit, terminal stdin refusal, error format under `--text`, `skill --check` wording) are not yet added to it. That doc is not in this tree.
+- Open follow-ups: SCR-101 (three belay asks, draft), SCR-102..SCR-106 (ready).
+- SCR-77 is still `ready` even though its code shipped in `9ad90c5` — bookkeeping debt, not closed here.
+- Design doc "Behavior that changes" table: the suggested rows above (git cannot run, discovery exit 8, non-UTF-8 stdin exit, terminal stdin refusal, error format under `--text`, `skill --check` wording) are not yet added to it. No such table exists anywhere under `docs/` today, so the suggested rows remain unplaced.
 - Non-UTF-8 stdin now exits 4 (`invalid`), decided in SCR-77 in favour of belay's category.
 
 ## Clippy lint exceptions (SCR-78)
@@ -220,10 +310,9 @@ Consumers checked, report only: `herdr/scree/mods/scree/main.js` parses the last
 
 ## Re-lock after a belay history rewrite
 
-belay is locked in `flake.lock` and `Cargo.lock`, and referenced by commit SHA in
-`.github/workflows/ci.yml`, `.github/workflows/cd.yml`, and
-`.github/workflows/audit.yml`. If its history is rewritten, that revision
-disappears. Re-lock all four places:
+Six places name the revision (see the lock statement at the top): `Cargo.toml`,
+`Cargo.lock`, `flake.lock`, and the three CI workflows. If belay's history is
+rewritten, that revision disappears. Re-lock all six:
 
 ```sh
 cargo update -p belay-core    # and the other belay-* crates it pulls in
@@ -232,4 +321,7 @@ nix flake update belay
 ```
 
 Then run `cargo nextest run` and `nix flake check` again. The `belay-pins` check
-in `nix flake check` now catches a missed one.
+in `nix flake check` compares `flake.lock`'s rev against every `git+` source in
+`Cargo.lock` and against the `@<rev>` in each workflow file; it does not check
+`Cargo.toml` directly (only indirectly through `Cargo.lock`). SCR-105 will
+replace the sha pins with a `v0.1.0` tag.
