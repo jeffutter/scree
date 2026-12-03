@@ -6,6 +6,8 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
+use belay_core::Category;
+use belay_test::assert_error;
 use common::{Env, dump, git_cmd};
 use serde_json::Value;
 
@@ -51,10 +53,10 @@ fn add(e: &Env, cwd: &Path, title: &str, extra: &[&str]) {
     e.ok_at(cwd, &args);
 }
 
-/// A failed export: the exit code, with nothing on stdout.
-fn refused(out: Output, args: &[&str]) -> (i32, String) {
-    assert!(out.stdout.is_empty(), "{args:?}: {out:?}");
-    (out.status.code().unwrap(), Env::stderr(&out))
+/// A failed export: asserts the error contract and hands back stderr.
+fn refused(out: Output, category: Category) -> String {
+    assert_error(&out, category);
+    Env::stderr(&out)
 }
 
 #[test]
@@ -156,9 +158,9 @@ fn all_outside_a_repo_is_local_and_an_unseen_repo_is_not_found() {
     assert_eq!(ids(&e.ok(&["export", "--all"])), ["LOCAL-1"]);
     let unseen = repo(&e, "unseen");
     let args = ["export", "--all"];
-    assert_eq!(refused(e.run_at(&unseen, &args), &args).0, 3);
+    refused(e.run_at(&unseen, &args), Category::NotFound);
     let args = ["--project", unseen.to_str().unwrap(), "export", "--all"];
-    assert_eq!(refused(e.run(&args), &args).0, 3);
+    refused(e.run(&args), Category::NotFound);
 }
 
 #[test]
@@ -171,29 +173,42 @@ fn refusals_write_nothing_to_stdout() {
     add(&e, &repo, "second", &[]);
     add(&e, &other, "elsewhere", &[]);
 
-    let cases: &[(&[&str], i32, &str)] = &[
+    let cases: &[(&[&str], Category, &str)] = &[
         (
             &["export", "MA-1.1"],
-            4,
+            Category::Refused,
             "MA-1.1 is a subtask; export its parent MA-1",
         ),
-        (&["export", "MA-2", "MA-1.1"], 4, "export its parent MA-1"),
-        (&["export", "MA-1", "OT-1"], 4, "different Projects"),
-        (&["export", "MA-99"], 3, "MA-99"),
-        (&["export", "MA-1", "MA-99"], 3, "MA-99"),
+        (
+            &["export", "MA-2", "MA-1.1"],
+            Category::Refused,
+            "export its parent MA-1",
+        ),
+        (
+            &["export", "MA-1", "OT-1"],
+            Category::Refused,
+            "different Projects",
+        ),
+        (&["export", "MA-99"], Category::NotFound, "MA-99"),
+        (&["export", "MA-1", "MA-99"], Category::NotFound, "MA-99"),
         // An unknown id is reported even beside a lone subtask.
-        (&["export", "MA-1.1", "MA-99"], 3, "MA-99"),
-        (&["export", "7"], 2, "not a ticket id"),
-        (&["export"], 2, ""),
-        (&["export", "MA-1", "--all"], 2, ""),
-        (&["export", "--all", "--all-worktrees"], 2, ""),
-        (&["--text", "export", "MA-1"], 2, "JSON"),
+        (&["export", "MA-1.1", "MA-99"], Category::NotFound, "MA-99"),
+        (&["export", "7"], Category::Usage, "not a ticket id"),
+        (&["export"], Category::Usage, ""),
+        (&["export", "MA-1", "--all"], Category::Usage, ""),
+        (&["export", "--all", "--all-worktrees"], Category::Usage, ""),
     ];
-    for (args, code, message) in cases {
-        let (got, stderr) = refused(e.run_at(&repo, args), args);
-        assert_eq!(got, *code, "{args:?}: {stderr}");
+    for (args, category, message) in cases {
+        let stderr = refused(e.run_at(&repo, args), *category);
         assert!(stderr.contains(message), "{args:?}: {stderr}");
     }
+
+    // --text mode renders the error as plain text, not a JSON body, so
+    // assert_error does not apply; take the number from the table.
+    let out = e.run_at(&repo, &["--text", "export", "MA-1"]);
+    assert_eq!(out.status.code(), Some(Category::Usage.exit().into()));
+    assert!(out.stdout.is_empty());
+    assert!(Env::stderr(&out).contains("JSON"));
 }
 
 #[test]
@@ -201,14 +216,16 @@ fn an_explicit_text_format_is_refused_but_a_piped_export_still_works() {
     let e = env();
     add(&e, e.path(), "t", &[]);
     // SCREE_FORMAT=text is an explicit variable: refused.
+    // Text mode renders the error as plain text, not a JSON body, so
+    // assert_error does not apply; take the number from the table.
     let out = e.run_env_at(
         e.path(),
         &[("SCREE_FORMAT", "text")],
         &["export", "LOCAL-1"],
     );
-    assert_eq!(out.status.code(), Some(2));
-    let stderr = Env::stderr(&out);
-    assert!(stderr.contains("JSON"), "{stderr}");
+    assert_eq!(out.status.code(), Some(Category::Usage.exit().into()));
+    assert!(out.stdout.is_empty());
+    assert!(Env::stderr(&out).contains("JSON"));
     // A human role with no format env: default NotTerminal → Json, works fine.
     let out = e.run_env_at(e.path(), &[("SCREE_ROLE", "human")], &["export", "LOCAL-1"]);
     assert_eq!(out.status.code(), Some(0), "{out:?}");

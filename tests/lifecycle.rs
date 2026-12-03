@@ -4,7 +4,8 @@ mod common;
 
 use std::path::Path;
 
-use belay_core::Categorize;
+use belay_core::{Categorize, Category};
+use belay_test::assert_error;
 
 use common::{Env, scree_cmd};
 
@@ -450,7 +451,7 @@ fn option_value_never_swallows_the_next_flag() {
         "--plan",
         "p",
     ]);
-    assert_eq!(out.status.code(), Some(2));
+    assert_error(&out, Category::Usage);
     let after = e.ok(&["show", &id]);
     assert_eq!(after["description"], before["description"]);
     assert_eq!(after["plan"], before["plan"]);
@@ -468,14 +469,10 @@ fn unreadable_stdin_is_not_a_database_error() {
     let before = e.ok(&["show", &id]);
     let args = ["edit", id.as_str(), "--description", "-"];
 
-    let check = |out: std::process::Output, what: &str, code: i32, name: &str| {
+    let check = |out: std::process::Output, what: &str, category: Category| {
+        assert_error(&out, category);
         let err = String::from_utf8_lossy(&out.stderr).to_string();
-        assert_eq!(out.status.code(), Some(code), "{what}: {err}");
         assert!(err.contains("description"), "{what}: {err}");
-        assert!(
-            err.contains(&format!("\"code\":\"{name}\"")),
-            "{what}: {err}"
-        );
         assert!(!err.contains("database"), "{what}: {err}");
     };
 
@@ -496,8 +493,7 @@ fn unreadable_stdin_is_not_a_database_error() {
     check(
         child.wait_with_output().unwrap(),
         "invalid utf-8",
-        4,
-        "invalid",
+        Category::Invalid,
     );
 
     let dir = std::fs::File::open(e.path()).unwrap();
@@ -508,7 +504,7 @@ fn unreadable_stdin_is_not_a_database_error() {
         .stderr(Stdio::piped())
         .output()
         .unwrap();
-    check(out, "directory on stdin", 2, "usage");
+    check(out, "directory on stdin", Category::Usage);
 
     let after = e.ok(&["show", &id]);
     assert_eq!(after["description"], before["description"]);

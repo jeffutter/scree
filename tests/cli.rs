@@ -5,6 +5,8 @@ mod common;
 
 use std::path::PathBuf;
 
+use belay_core::Category;
+use belay_test::assert_error;
 use common::{Env, scree_cmd};
 use serde_json::Value;
 
@@ -36,16 +38,14 @@ fn newer_schema_exits_8() {
         .execute_batch("PRAGMA user_version = 99")
         .unwrap();
     let out = e.run(&["list"]);
-    assert_eq!(out.status.code(), Some(8));
-    assert!(out.stdout.is_empty());
-    let v: Value = serde_json::from_slice(&out.stderr).unwrap();
-    assert_eq!(v["error"]["code"], "storage");
+    assert_error(&out, Category::Storage);
 }
 
 #[test]
 fn bare_off_tty_prints_help_exit_2() {
     let e = Env::new();
     let out = e.run(&[]);
+    // Not an error body: help goes to stdout, so assert_error does not apply.
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stdout).contains("Usage"));
 }
@@ -107,7 +107,7 @@ fn bare_with_bad_format_is_a_usage_error() {
     // belay settles the format before anything runs, so a bad SCREE_FORMAT is
     // a usage error in the shared error shape (design table: "Parse errors
     // follow the JSON or text error contract"), not help on stdout.
-    assert_eq!(out.status.code(), Some(2));
+    assert_error(&out, Category::Usage);
     assert!(String::from_utf8_lossy(&out.stderr).contains("SCREE_FORMAT must be json or text"));
 }
 
@@ -116,9 +116,8 @@ fn tui_without_a_tty_exits_2_and_leaves_terminal_and_db_alone() {
     let e = Env::new();
     let db = e.db();
     let out = e.run(&["tui"]);
-    assert_eq!(out.status.code(), Some(2));
+    assert_error(&out, Category::Usage);
     assert!(String::from_utf8_lossy(&out.stderr).contains("scree tui needs a terminal"));
-    assert!(out.stdout.is_empty(), "no escape sequences on stdout");
     assert!(!db.exists(), "must not open the database");
 }
 
@@ -160,7 +159,7 @@ fn done_since_applies_before_limit() {
     );
     assert_eq!(ids(&["--done-since", "2021-01-01T00:00:00Z"]), recent);
     let bad = e.run(&["list", "--done-since", "soon"]);
-    assert_eq!(bad.status.code(), Some(2));
+    assert_error(&bad, Category::Usage);
 }
 
 /// The identity belay resolves is what comments record: flag, then variable,

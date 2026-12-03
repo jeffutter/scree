@@ -4,10 +4,11 @@
 mod common;
 
 use clap::CommandFactory;
-use common::Env;
 use scree::cli::{Command, Root};
 
-use belay_core::{CommandSpec, RolesAllowed, Specs};
+use belay_core::{Category, CommandSpec, RolesAllowed, Specs};
+use belay_test::assert_error;
+use common::{Env, dump};
 
 /// Every command that runs by itself, as a space-joined path. A group (a
 /// command whose subcommand is required) is not one; `web` is, because it
@@ -155,7 +156,7 @@ fn refusal_args(path: &str) -> Vec<&'static str> {
 }
 
 #[test]
-fn specs_restricted_commands_refuse_the_other_role_with_exit_4() {
+fn specs_restricted_commands_refuse_the_other_role_and_change_nothing() {
     let mut restricted = 0;
     for spec in Command::specs() {
         let (refused_role, args) = match spec.roles {
@@ -165,13 +166,18 @@ fn specs_restricted_commands_refuse_the_other_role_with_exit_4() {
         };
         restricted += 1;
         let env = Env::new();
+        // Settle the database so the Project is registered; a brand-new db
+        // would differ by exactly that row after any command.
+        env.run(&["list"]);
+        let before = dump(&env.db());
         let mut full = vec!["--role", refused_role];
         full.extend(args);
         let out = env.run(&full);
+        assert_error(&out, Category::Refused);
         assert_eq!(
-            out.status.code(),
-            Some(4),
-            "{}: {out:?}",
+            before,
+            dump(&env.db()),
+            "{}: the refusal changed something",
             spec.path.join(" ")
         );
     }

@@ -6,6 +6,8 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
+use belay_core::{Category, Status};
+use belay_test::{assert_error, assert_status};
 use common::{Env, dump, git_cmd};
 use serde_json::{Value, json};
 
@@ -66,11 +68,15 @@ fn run_import(e: &Env, cwd: &Path, file: &Value) -> Output {
     e.run_at(cwd, &["import", &path])
 }
 
-/// An import that must exit with `code`; its report.
-fn import(e: &Env, cwd: &Path, file: &Value, code: i32) -> Value {
+/// An import that must exit with `status`; its report.
+fn import(e: &Env, cwd: &Path, file: &Value, status: Status) -> Value {
     let out = run_import(e, cwd, file);
-    assert_eq!(out.status.code(), Some(code), "{out:?}");
-    assert_eq!(out.stderr.is_empty(), code == 0, "{out:?}");
+    assert_status(&out, status);
+    assert_eq!(
+        out.stderr.is_empty(),
+        matches!(status, Status::Done),
+        "{out:?}"
+    );
     serde_json::from_slice(&out.stdout).unwrap()
 }
 
@@ -399,11 +405,11 @@ fn a_second_import_creates_nothing_and_says_so() {
     let file = rich_source(&source);
     let e = env();
     let target = repo(&e, "my-app");
-    import(&e, &target, &file, 0);
+    import(&e, &target, &file, Status::Done);
     let before = dump(&e.db());
 
     let out = run_import(&e, &target, &file);
-    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert_status(&out, Status::Findings);
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
     for key in ["tickets", "decisions", "unlinked"] {
         assert!(list(&report, key).is_empty(), "{report}");
@@ -434,7 +440,7 @@ fn a_second_import_creates_nothing_and_says_so() {
 
     // From another repository nothing is created, not even its Project.
     let other = repo(&e, "elsewhere");
-    let report = import(&e, &other, &file, 1);
+    let report = import(&e, &other, &file, Status::Findings);
     assert!(
         skipped(&report)
             .iter()
@@ -462,7 +468,7 @@ fn text_output_lists_the_mapping_skips_and_dropped_links() {
          it was not imported and is not in this database\n"
     );
     let out = e.run(&["--text", "import", &path]);
-    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert_status(&out, Status::Findings);
     assert_eq!(
         String::from_utf8(out.stdout).unwrap(),
         "skipped LOCAL-2 (here LOCAL-2): already in this Project\n"
@@ -491,7 +497,7 @@ fn new_subtasks_attach_to_known_parents_or_are_skipped_with_a_reason() {
     let e = env();
     let target = repo(&e, "my-app");
     let wt = worktree(&e, &target, "feat");
-    import(&e, &target, &parents, 0);
+    import(&e, &target, &parents, Status::Done);
     human(&e, &target, &["done", "MA-2"]);
     add(&e, &target, "new parent", &[]);
     e.ok_at(&target, &["edit", "MA-3", "--parent", "MA-5"]);
@@ -520,7 +526,7 @@ fn new_subtasks_attach_to_known_parents_or_are_skipped_with_a_reason() {
     add(&source, &from, "unrelated", &[]);
     let file = export(&source, &from, &["--all"]);
 
-    let report = import(&e, &target, &file, 1);
+    let report = import(&e, &target, &file, Status::Findings);
     assert_eq!(new_id(&report, "tickets", "MA-1.1"), "MA-1.1");
     assert_eq!(new_id(&report, "tickets", "MA-2.2"), "MA-2.1");
     assert_eq!(new_id(&report, "tickets", "MA-4.1"), "MA-4.2");
@@ -560,7 +566,7 @@ fn new_subtasks_attach_to_known_parents_or_are_skipped_with_a_reason() {
     let other = repo(&e, "elsewhere");
     add(&source, &from, "late child", &["--parent", "MA-1"]);
     let file = export(&source, &from, &["MA-1"]);
-    let report = import(&e, &other, &file, 1);
+    let report = import(&e, &other, &file, Status::Findings);
     assert!(list(&report, "tickets").is_empty(), "{report}");
     assert_eq!(
         skipped(&report).last().unwrap().2,
@@ -591,15 +597,25 @@ fn blockers_link_by_uuid_or_are_reported() {
     let e = env();
     let target = repo(&e, "my-app");
     let other = repo(&e, "elsewhere");
-    import(&e, &target, &parent_only, 0); // MA-1
-    import(&e, &target, &export(&source, &from, &["MA-4"]), 0); // MA-2
-    import(&e, &other, &export(&source, &from, &["MA-5"]), 0);
-    import(&e, &target, &export(&source, &from, &["MA-6"]), 0); // MA-3
+    import(&e, &target, &parent_only, Status::Done); // MA-1
+    import(
+        &e,
+        &target,
+        &export(&source, &from, &["MA-4"]),
+        Status::Done,
+    ); // MA-2
+    import(&e, &other, &export(&source, &from, &["MA-5"]), Status::Done);
+    import(
+        &e,
+        &target,
+        &export(&source, &from, &["MA-6"]),
+        Status::Done,
+    ); // MA-3
     // The target's MA-6 waits on the parent, which will wait on the child.
     e.ok_at(&target, &["dep", "add", "MA-3", "MA-1"]);
 
     let file = export(&source, &from, &["MA-1", "MA-2"]);
-    let report = import(&e, &target, &file, 1);
+    let report = import(&e, &target, &file, Status::Findings);
     assert_eq!(new_id(&report, "tickets", "MA-1.1"), "MA-1.1");
     assert_eq!(new_id(&report, "tickets", "MA-2"), "MA-4");
     assert_eq!(
@@ -647,7 +663,7 @@ fn decisions_are_created_or_reused_by_uuid() {
     e.ok_at(&target, &["decision", "add", "MA-1", "Local question?"]);
 
     let file = export(&source, &from, &["MA-1", "MA-2"]);
-    let report = import(&e, &target, &file, 0);
+    let report = import(&e, &target, &file, Status::Done);
     assert_eq!(new_id(&report, "decisions", "MA-D-1"), "MA-D-2");
     assert_eq!(new_id(&report, "decisions", "MA-D-2"), "MA-D-3");
     // The replacement is not in the file, so only its uuid names it.
@@ -667,7 +683,7 @@ fn decisions_are_created_or_reused_by_uuid() {
     // MA-4 now shares D-1: reused, linked to the new ticket, reported.
     source.ok_at(&from, &["decision", "link", "D-1", "MA-4"]);
     let file = export(&source, &from, &["MA-1", "MA-4"]);
-    let report = import(&e, &target, &file, 1);
+    let report = import(&e, &target, &file, Status::Findings);
     assert!(list(&report, "decisions").is_empty(), "{report}");
     assert_eq!(
         skipped(&report)[1],
@@ -683,7 +699,12 @@ fn decisions_are_created_or_reused_by_uuid() {
     // Another Project may not link it.
     source.ok_at(&from, &["decision", "link", "D-1", "MA-3"]);
     let other = repo(&e, "elsewhere");
-    let report = import(&e, &other, &export(&source, &from, &["MA-3"]), 1);
+    let report = import(
+        &e,
+        &other,
+        &export(&source, &from, &["MA-3"]),
+        Status::Findings,
+    );
     let three = new_id(&report, "tickets", "MA-3");
     assert_eq!(unlinked(&report), [(three.as_str(), "decision", "MA-D-1")]);
     let t = e.ok_at(&other, &["show", &three]);
@@ -727,7 +748,7 @@ fn supersession_is_restored_to_local_decisions_but_never_into_a_cycle() {
     file["decisions"][1]["superseded_by"] = first;
 
     let e = env();
-    let report = import(&e, e.path(), &file, 0);
+    let report = import(&e, e.path(), &file, Status::Done);
     assert_eq!(
         unlinked(&report),
         [("LOCAL-D-2", "supersession", "LOCAL-D-1")]
@@ -743,7 +764,7 @@ fn supersession_is_restored_to_local_decisions_but_never_into_a_cycle() {
     next["decisions"] = json!([file["decisions"][0].clone()]);
     next["decisions"][0]["uuid"] = json!("01900000-0000-7000-8000-000000000001");
     next["decisions"][0]["tickets"] = json!([]);
-    let report = import(&e, e.path(), &next, 0);
+    let report = import(&e, e.path(), &next, Status::Done);
     assert!(list(&report, "unlinked").is_empty(), "{report}");
     assert_eq!(
         e.sql(
@@ -771,8 +792,7 @@ fn a_bad_file_changes_nothing() {
         }
         let out = e.run_at(&target, &["import", path.to_str().unwrap()]);
         let stderr = Env::stderr(&out);
-        assert_eq!(out.status.code(), Some(2), "{message}: {stderr}");
-        assert!(out.stdout.is_empty(), "{out:?}");
+        assert_error(&out, Category::Usage);
         assert!(stderr.contains(message), "{message}: {stderr}");
         assert_eq!(dump(&e.db()), before, "{message}");
     };
@@ -894,8 +914,7 @@ fn a_failure_part_way_rolls_everything_back() {
     );
     let before = dump(&e.db());
     let out = run_import(&e, &target, &file);
-    assert_eq!(out.status.code(), Some(8), "{out:?}");
-    assert!(out.stdout.is_empty(), "{out:?}");
+    assert_error(&out, Category::Storage);
     assert!(Env::stderr(&out).contains("boom"), "{out:?}");
     assert_eq!(dump(&e.db()), before);
 }
@@ -914,7 +933,7 @@ fn import_does_not_sweep() {
         &target,
         &["worktree", "remove", "--force", wt.to_str().unwrap()],
     );
-    import(&e, &target, &file, 0);
+    import(&e, &target, &file, Status::Done);
     assert_eq!(
         e.sql(
             "SELECT count(*) FROM tickets WHERE archived_at IS NOT NULL",
@@ -958,7 +977,7 @@ fn import_over_limit_file_is_invalid() {
     // Write exactly limit+1 bytes; the metadata check fires before reading.
     std::fs::write(&path, vec![b'x'; limit_plus_1 as usize]).unwrap();
     let out = e.run(&["import", path.to_str().unwrap()]);
-    belay_test::assert_error(&out, belay_core::Category::Invalid);
+    assert_error(&out, Category::Invalid);
 }
 
 /// An empty path is a usage error (exit 2).
@@ -966,7 +985,7 @@ fn import_over_limit_file_is_invalid() {
 fn import_empty_path_is_usage_error() {
     let e = env();
     let out = e.run(&["import", ""]);
-    belay_test::assert_error(&out, belay_core::Category::Usage);
+    assert_error(&out, Category::Usage);
 }
 
 /// Stdin over the limit produces a TextError naming `path` on stderr.
