@@ -3,14 +3,17 @@
 Things belay lacks or does differently from what scree needs, found while
 porting. Each entry: tried / expected / happened / suggested fix. Entries under "Clippy lint exceptions (SCR-78)" were fixed in belay.
 
-Belay is locked at `471d7ce5dbeeace5c14df3684a5aaef2d994a7af`. Six places name
-that revision: `Cargo.toml` (`rev = "471d7ce"`), `Cargo.lock` (eight belay
-packages, all `#471d7ce5...`), `flake.lock` (node `belay`), and the three CI
-workflows (`ci.yml`, `cd.yml`, `audit.yml`) which use the full sha after `@`.
-The `belay-pins` check (`flake.nix:98-122`) compares `flake.lock`'s rev against
-every `git+` source in `Cargo.lock` and against the `@<rev>` in each workflow;
-it covers `Cargo.toml` only indirectly, through `Cargo.lock`. Every *lock*
-statement below points here instead of repeating a hash.
+Belay is locked at `ce81bd97cd3d09a22d6d698d247a1c9cd2ae0123`, the `v0.1.0`
+release tag. Two places name it as a tag: `Cargo.toml` (`tag = "v0.1.0"`, seven
+dependencies) and `flake.nix` (`github:jeffutter/belay?ref=v0.1.0`). Three name
+the full sha: `Cargo.lock` (eight belay packages, all `#ce81bd97...`),
+`flake.lock` (node `belay`), and the three CI workflows (`ci.yml`, `cd.yml`,
+`audit.yml`), which pin a sha after `@` because that is the only thing that makes
+a reusable-workflow ref immutable. The `belay-pins` check (`flake.nix:98-122`)
+compares `flake.lock`'s rev against every `git+` source in `Cargo.lock` and
+against the `@<rev>` in each workflow; it covers `Cargo.toml` only indirectly,
+through `Cargo.lock`. Every *lock* statement below points here instead of
+repeating a hash.
 
 Baseline binary (built from scree commit `e7631fa`, "chore: Release scree version
 0.8.0"), for behavior diffs in later tickets: rebuild with `git archive e7631fa | tar -x -C <dir>` then `cargo build`.
@@ -196,7 +199,7 @@ The path used at the time was a session scratchpad that may be gone.
 - New: an assertion that the host is macOS or Linux. Same: unit text, `SCREE_DB`, `PATH` (git first, `path = pkgs: [ pkgs.git ]`), `Restart=always`, `RestartSec=5` (`restartSec = "5"`), log file names. The rendered Linux unit has one `ExecStart` line (read from `checks.x86_64-linux.home-module`).
 - `homeManagerModules.default` is now `import ./nix/home-module.nix { inherit self belay; }` because the module needs belay's `lib`.
 - `mkTool` `src` must be a fileset; scree lists `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `src`, `tests`, `skill` and `docs` (`src/web/assets.rs` includes `docs/design-system/tokens.css`).
-- Flake inputs: `belay` follows scree's `nixpkgs`, `flake-utils`, `rust-overlay`, `crane` and `home-manager`. It is locked in `flake.lock` at the revision named in the lock statement above. After a belay history rewrite, re-lock with `nix flake update belay` and `cargo update -p belay-core`.
+- Flake inputs: `belay` follows scree's `nixpkgs`, `flake-utils`, `rust-overlay`, `crane` and `home-manager`. Its input URL pins the `v0.1.0` release tag (`?ref=v0.1.0`) and `flake.lock` locks that to the commit named in the lock statement above, so `nix flake update belay` cannot drift ahead of what Cargo resolves. After a belay history rewrite, raise the tag in `Cargo.toml` and `flake.nix`, then re-lock with `nix flake update belay` and `cargo update -p belay-core`.
 - Fixed in scree, not belay: the web request log lost the cause of a 500 (`storage: database error` with no "not a database") because `Error::Db` has fixed text. `src/web/error.rs` now logs `belay_core::ErrorBody::new(&err).message`, the text plus the cause chain; `tests/web_live.rs unreadable_database_is_a_generic_500_and_the_detail_is_logged` passes again.
 - Untracked files are invisible to a flake build, so `git add -N` was run on the new files (`clippy.toml`, `src/lifecycle.rs`, `src/notes.rs`, `tests/specs.rs`, `docs/belay-findings.md`) for `nix flake check`. Use the same trick for future untracked files.
 
@@ -279,7 +282,7 @@ The tree now has 42 leaf commands and 743 tests.
 
 - Tried: `belay_sqlite::Database::report(path)` which calls `connect_read_only` internally.
 - Expected: reading a WAL-mode database's schema version without creating any files.
-- Happened: SQLite creates `-wal` and `-shm` beside the database when opening a WAL-mode file read-only. belay documents this: "SQLite may still create the `-wal` and `-shm` files beside it" (`belay-sqlite/src/lib.rs:163-166` at rev 471d7ce).
+- Happened: SQLite creates `-wal` and `-shm` beside the database when opening a WAL-mode file read-only. belay documents this: "SQLite may still create the `-wal` and `-shm` files beside it" (`belay-sqlite/src/lib.rs:163-166` at rev ce81bd97).
 - Suggested fix: none in belay; the behavior is inherent to SQLite's WAL implementation. A tool that must avoid side-effects should read `user_version` from the file header (offset 60, 4 bytes big-endian) when no live WAL needs joining.
 - Resolved (SCR-104): scree's `db::read_only_report` reads the header directly when `<path>-wal` is absent or zero-byte, and falls back to `DATABASE.report` only when a non-empty WAL exists (the siblings are already there).
 
@@ -318,9 +321,10 @@ The tree now has 42 leaf commands and 743 tests.
 
 ## Re-lock after a belay history rewrite
 
-Six places name the revision (see the lock statement at the top): `Cargo.toml`,
-`Cargo.lock`, `flake.lock`, and the three CI workflows. If belay's history is
-rewritten, that revision disappears. Re-lock all six:
+Seven places name the pin (see the lock statement at the top): the tag in
+`Cargo.toml` and `flake.nix`, then `Cargo.lock`, `flake.lock`, and the three CI
+workflows. If belay's history is rewritten, the commit behind `v0.1.0` gets a new
+sha. Re-lock all seven:
 
 ```sh
 cargo update -p belay-core    # and the other belay-* crates it pulls in
@@ -328,8 +332,10 @@ nix flake update belay
 # then update the @<sha> in each of the three workflow files
 ```
 
+If the rewrite moved the tag too, change `tag = "v0.1.0"` in `Cargo.toml` and
+`?ref=v0.1.0` in `flake.nix` before re-locking.
+
 Then run `cargo nextest run` and `nix flake check` again. The `belay-pins` check
 in `nix flake check` compares `flake.lock`'s rev against every `git+` source in
 `Cargo.lock` and against the `@<rev>` in each workflow file; it does not check
-`Cargo.toml` directly (only indirectly through `Cargo.lock`). SCR-105 will
-replace the sha pins with a `v0.1.0` tag.
+`Cargo.toml` directly (only indirectly through `Cargo.lock`).

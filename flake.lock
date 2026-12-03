@@ -19,15 +19,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1796228228,
-        "narHash": "sha256-Eu/+S1Fge5BQF11Ob1oOhQbTKl5FXn98vIIThgN2lR4=",
+        "lastModified": 1796272104,
+        "narHash": "sha256-4ftvvrehG8qAxG2/mcXsK9iHqgVJTHnAVO8YkoYW1bg=",
         "owner": "jeffutter",
         "repo": "belay",
-        "rev": "471d7ce5dbeeace5c14df3684a5aaef2d994a7af",
+        "rev": "ce81bd97cd3d09a22d6d698d247a1c9cd2ae0123",
         "type": "github"
       },
       "original": {
         "owner": "jeffutter",
+        "ref": "v0.1.0",
         "repo": "belay",
         "type": "github"
       }

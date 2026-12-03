@@ -7,12 +7,13 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     crane.url = "github:ipetkov/crane";
-    # The shared CLI contract; also supplies mkTool and mkServiceModule. One belay commit
-    # everywhere: Cargo.lock, flake.lock and the three workflows. Checked by `belay-pins`
-    # (`nix flake update belay` and `cargo update -p belay-core` re-lock both; update the
-    # workflow refs too).
+    # The shared CLI contract; also supplies mkTool and mkServiceModule. Pin the release tag
+    # here and in Cargo.toml, never a branch, so `nix flake update belay` cannot drift ahead
+    # of what Cargo resolves. One belay commit everywhere: Cargo.lock, flake.lock and the
+    # three workflows name it as a sha. Checked by `belay-pins` (`nix flake update belay` and
+    # `cargo update -p belay-core` re-lock both; update the workflow refs too).
     belay = {
-      url = "github:jeffutter/belay";
+      url = "github:jeffutter/belay?ref=v0.1.0";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.flake-utils.follows = "flake-utils";
       inputs.rust-overlay.follows = "rust-overlay";
