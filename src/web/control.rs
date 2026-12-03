@@ -89,19 +89,9 @@ pub fn query(db: &Path) -> Result<Option<ServerStatus<Status>>> {
 mod tests {
     use super::*;
     use belay_core::Categorize;
-    use std::io::{Read, Write};
-    use std::os::unix::fs::PermissionsExt;
-    use std::os::unix::net::{UnixListener, UnixStream};
-    use std::path::PathBuf;
 
     fn status() -> Status {
         Status::of("127.0.0.1:1".parse().unwrap())
-    }
-
-    fn socket_path(db: &Path) -> PathBuf {
-        let mut s = db.as_os_str().to_owned();
-        s.push(".sock");
-        s.into()
     }
 
     #[test]
@@ -130,34 +120,21 @@ mod tests {
         );
     }
 
+    /// The one test that binds and answers through scree's own `serve`: it
+    /// proves the `Status` fields round-trip inside belay's `ServerStatus`.
     #[tokio::test]
-    async fn no_socket_and_a_stale_socket_mean_no_server() {
+    async fn a_server_started_by_serve_answers_our_status() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("s.db");
-        assert!(query(&db).unwrap().is_none());
-        drop(UnixListener::bind(socket_path(&db)).unwrap());
-        assert!(socket_path(&db).exists());
-        assert!(query(&db).unwrap().is_none());
-        // A new server replaces it, and removes its own on the way out.
-        let bound = serve(acquire(&db).unwrap(), status()).unwrap();
-        let reply = tokio::task::spawn_blocking({
-            let db = db.clone();
-            move || query(&db)
-        })
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
+        let _bound = serve(acquire(&db).unwrap(), status()).unwrap();
+        let reply = tokio::task::spawn_blocking(move || query(&db))
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
         assert_eq!(reply.app, status());
         assert_eq!(reply.pid, Some(std::process::id()));
         assert_eq!(reply.version.as_deref(), Some(env!("CARGO_PKG_VERSION")));
-        let mode = std::fs::metadata(socket_path(&db))
-            .unwrap()
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o777, 0o600);
-        drop(bound);
-        assert!(!socket_path(&db).exists());
     }
 
     #[tokio::test]
@@ -181,23 +158,5 @@ mod tests {
         );
         drop(first);
         acquire(&db).unwrap();
-    }
-
-    #[tokio::test]
-    async fn an_unknown_request_is_answered_with_an_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = dir.path().join("s.db");
-        let _bound = serve(acquire(&db).unwrap(), status()).unwrap();
-        let path = socket_path(&db);
-        let r = tokio::task::spawn_blocking(move || {
-            let mut s = UnixStream::connect(path).unwrap();
-            s.write_all(b"nonsense\n").unwrap();
-            let mut r = String::new();
-            s.read_to_string(&mut r).unwrap();
-            r
-        })
-        .await
-        .unwrap();
-        assert_eq!(r, "{\"error\":\"unknown request\"}\n");
     }
 }

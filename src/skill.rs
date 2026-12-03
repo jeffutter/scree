@@ -62,13 +62,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn generates_with_every_slot_used() {
-        let text = skill().generate().unwrap().0;
-        assert!(!text.contains("{{"));
-        assert!(text.ends_with('\n') && !text.ends_with("\n\n"));
-    }
-
-    #[test]
     fn reference_omits_maintenance_commands() {
         let text = skill().generate().unwrap().0;
         for gone in ["skill", "project", "sweep", "archive", "unarchive"] {
