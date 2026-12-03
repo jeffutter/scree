@@ -129,6 +129,56 @@ pub fn dump(db: &Path) -> Vec<String> {
     rows
 }
 
+/// Replace every `YYYY-MM-DDTHH:MM:SSZ` with `TS` and every UUID
+/// (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`) with `UUID`, so timestamps and
+/// generated ids cannot hide or create a false difference.
+pub fn redact(s: &str) -> String {
+    let b = s.as_bytes();
+    let ts_shape = b"dddd-dd-ddTdd:dd:ddZ";
+    // A UUID is 8-4-4-4-12 hex digits separated by dashes: 36 bytes total.
+    const UUID_LEN: usize = 36;
+    let mut out = String::new();
+    let mut i = 0;
+    while i < b.len() {
+        // Try timestamp first (longer match takes priority).
+        let ts_hit = i + ts_shape.len() <= b.len()
+            && ts_shape.iter().enumerate().all(|(j, c)| match c {
+                b'd' => b[i + j].is_ascii_digit(),
+                c => b[i + j] == *c,
+            });
+        if ts_hit {
+            out.push_str("TS");
+            i += ts_shape.len();
+            continue;
+        }
+        // Try UUID: hex{8}-hex{4}-hex{4}-hex{4}-hex{12}
+        if i + UUID_LEN <= b.len() && is_uuid(b, i) {
+            out.push_str("UUID");
+            i += UUID_LEN;
+            continue;
+        }
+        out.push(b[i] as char);
+        i += 1;
+    }
+    out
+}
+
+fn is_hex(b: &[u8], start: usize, len: usize) -> bool {
+    b[start..start + len].iter().all(|c| c.is_ascii_hexdigit())
+}
+
+fn is_uuid(b: &[u8], i: usize) -> bool {
+    is_hex(b, i, 8)
+        && b[i + 8] == b'-'
+        && is_hex(b, i + 9, 4)
+        && b[i + 13] == b'-'
+        && is_hex(b, i + 14, 4)
+        && b[i + 18] == b'-'
+        && is_hex(b, i + 19, 4)
+        && b[i + 23] == b'-'
+        && is_hex(b, i + 24, 12)
+}
+
 fn ok_value(out: Output, args: &[&str]) -> Value {
     assert_eq!(out.status.code(), Some(0), "{args:?}: {out:?}");
     serde_json::from_slice(&out.stdout).unwrap()
@@ -323,6 +373,30 @@ impl Env {
             .unwrap()
             .execute_batch(q)
             .unwrap();
+    }
+
+    /// Copy `scree.db` into a fresh temp dir and return its path. The journal
+    /// mode is WAL; each scree run exits and checkpoints, so a file copy is
+    /// complete, but [`Env::restore_from`] deletes the sidecars anyway.
+    pub fn snapshot(&self) -> PathBuf {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("scree.db");
+        std::fs::copy(self.db(), &dest).unwrap();
+        // Leak the TempDir so the snapshot outlives this call; restore_from
+        // reads from it and the caller drops it when done.
+        std::mem::forget(dir);
+        dest
+    }
+
+    /// Delete `scree.db`, `scree.db-wal` and `scree.db-shm`, then copy the
+    /// snapshot back so the next run starts from exactly the saved state.
+    pub fn restore_from(&self, snap: &Path) {
+        let db = self.db();
+        for suffix in ["", "-wal", "-shm"] {
+            let p = format!("{}{}", db.display(), suffix);
+            let _ = std::fs::remove_file(&p);
+        }
+        std::fs::copy(snap, &db).unwrap();
     }
 }
 

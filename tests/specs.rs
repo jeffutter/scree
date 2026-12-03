@@ -3,12 +3,18 @@
 
 mod common;
 
+use std::path::{Path, PathBuf};
+
 use clap::CommandFactory;
 use scree::cli::{Command, Root};
 
 use belay_core::{Category, CommandSpec, RolesAllowed, Specs};
 use belay_test::assert_error;
-use common::{Env, dump};
+use common::{Env, dump, git_cmd, redact};
+
+/// Commands whose behaviour is verified by a separate test rather than the
+/// argv table (they spawn servers or hold the database open).
+const COVERED_ELSEWHERE: [&str; 2] = ["web", "web status"];
 
 /// Every command that runs by itself, as a space-joined path. A group (a
 /// command whose subcommand is required) is not one; `web` is, because it
@@ -182,4 +188,358 @@ fn specs_restricted_commands_refuse_the_other_role_and_change_nothing() {
         );
     }
     assert!(restricted > 0, "no restricted command left to check");
+}
+
+// ---------------------------------------------------------------------------
+// Behavioural proof that needs_dir=false commands truly ignore the working
+// directory.
+// ---------------------------------------------------------------------------
+
+/// Build a git repo at `<dir>/<name>` with one empty commit.
+fn make_repo(dir: &Path, name: &str) -> PathBuf {
+    let p = dir.join(name);
+    std::fs::create_dir_all(&p).unwrap();
+    let out = git_cmd(&p).args(["init", "-q"]).output().unwrap();
+    assert!(out.status.success());
+    let out = git_cmd(&p)
+        .args(["commit", "-q", "--allow-empty", "-m", "init"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    std::fs::canonicalize(&p).unwrap()
+}
+
+/// Four directories a command might be launched from: the project checkout,
+/// a subdirectory within it, a plain non-repo directory, and a second unrelated
+/// repo.
+fn cwds(e: &Env, project: &Path) -> Vec<(&'static str, PathBuf)> {
+    let subdir = project.join("src");
+    std::fs::create_dir_all(&subdir).unwrap();
+    let plain = e.path().join("plain");
+    std::fs::create_dir_all(&plain).unwrap();
+    let other = make_repo(&e.path().join("other"), "unrelated");
+    vec![
+        ("project", project.to_path_buf()),
+        ("repo subdir", subdir),
+        ("plain", plain),
+        ("other repo", other),
+    ]
+}
+
+/// Ticket ids captured during fixture setup.
+struct Fixture {
+    t_draft: String,
+    t_ready: String,
+    t_active: String,
+    t_done: String,
+    t_sibling: String,
+    t_archivable: String,
+    t_archived: String,
+    t_dep_a: String,
+    t_dep_b: String,
+    comment_id: i64,
+}
+
+const FLAGS: &[&str] = &["--author", "bot", "--session", "s1", "--role", "agent"];
+
+/// Create the fixture: a set of tickets in various states, established through
+/// dir=true commands run inside the project repo so both sides start identical.
+fn build_fixture(e: &Env, project: &Path) -> Fixture {
+    let id_of = |v: &serde_json::Value| v["id"].as_str().unwrap().to_string();
+
+    let t_draft = id_of(&e.ok_at(project, &["add", "Draft"]));
+    let t_ready = id_of(&e.ok_at(project, &["add", "Ready", "--status", "ready"]));
+    let tmp_active = id_of(&e.ok_at(project, &["add", "Active", "--status", "ready"]));
+    e.ok_at(project, &["start", &tmp_active]);
+    let t_active = tmp_active;
+    let tmp_done = id_of(&e.ok_at(project, &["add", "Done", "--status", "ready"]));
+    e.ok_at(project, &["done", "--force", &tmp_done]);
+    let t_done = tmp_done;
+    let t_sibling = id_of(&e.ok_at(project, &["add", "Sibling", "--status", "ready"]));
+    let t_archivable = id_of(&e.ok_at(project, &["add", "Archivable"]));
+    let tmp_arch = id_of(&e.ok_at(project, &["add", "Archived"]));
+    e.ok_at(project, &["archive", &tmp_arch]);
+    let t_archived = tmp_arch;
+    let t_dep_a = id_of(&e.ok_at(project, &["add", "DepA"]));
+    let t_dep_b = id_of(&e.ok_at(project, &["add", "DepB", "--status", "ready"]));
+    e.ok_at(project, &["dep", "add", &t_dep_a, &t_dep_b]);
+    e.ok_at(project, &["criteria", "add", &t_ready, "first criterion"]);
+    e.ok_at(
+        project,
+        &["check", &format!("{t_ready}#1"), "--evidence", "setup"],
+    );
+    let comment = e.ok_at(project, &["comment", "add", &t_ready, "a note"]);
+    let comment_id = comment["comments"].as_array().unwrap().last().unwrap()["id"]
+        .as_i64()
+        .unwrap();
+
+    Fixture {
+        t_draft,
+        t_ready,
+        t_active,
+        t_done,
+        t_sibling,
+        t_archivable,
+        t_archived,
+        t_dep_a,
+        t_dep_b,
+        comment_id,
+    }
+}
+
+/// A command line for each `needs_dir=false` command, referencing fixture
+/// entities. A dir=false command with no arm here panics, so adding one means
+/// writing its line.
+fn ignore_dir_args(path: &str, fx: &Fixture) -> Vec<String> {
+    let cid = fx.comment_id.to_string();
+    match path {
+        "abandon" => vec!["abandon".into(), fx.t_draft.clone(), "not needed".into()],
+        "archive" => vec!["archive".into(), fx.t_archivable.clone()],
+        "check" => vec![
+            "check".into(),
+            format!("{}#1", fx.t_ready),
+            "--evidence".into(),
+            "ev".into(),
+        ],
+        "comment add" => vec![
+            "comment".into(),
+            "add".into(),
+            fx.t_ready.clone(),
+            "a note".into(),
+        ],
+        "comment edit" => vec![
+            "comment".into(),
+            "edit".into(),
+            fx.t_ready.clone(),
+            cid.clone(),
+            "edited".into(),
+        ],
+        "comment rm" => vec!["comment".into(), "rm".into(), fx.t_ready.clone(), cid],
+        "criteria add" => vec![
+            "criteria".into(),
+            "add".into(),
+            fx.t_ready.clone(),
+            "new criterion".into(),
+        ],
+        "criteria rm" => vec!["criteria".into(), "rm".into(), format!("{}#1", fx.t_ready)],
+        "decision add" => vec![
+            "decision".into(),
+            "add".into(),
+            fx.t_ready.clone(),
+            "Q?".into(),
+            "--option".into(),
+            "x".into(),
+            "--option".into(),
+            "y".into(),
+        ],
+        "dep add" => vec![
+            "dep".into(),
+            "add".into(),
+            fx.t_draft.clone(),
+            fx.t_dep_b.clone(),
+        ],
+        "dep rm" => vec![
+            "dep".into(),
+            "rm".into(),
+            fx.t_dep_a.clone(),
+            fx.t_dep_b.clone(),
+        ],
+        "draft" => vec!["draft".into(), fx.t_ready.clone()],
+        "edit" => vec![
+            "edit".into(),
+            fx.t_ready.clone(),
+            "--title".into(),
+            "new title".into(),
+        ],
+        "ready" => vec!["ready".into(), fx.t_draft.clone()],
+        "release" => vec!["release".into(), fx.t_active.clone()],
+        "reopen" => vec!["reopen".into(), fx.t_done.clone()],
+        "reorder" => vec![
+            "reorder".into(),
+            fx.t_ready.clone(),
+            "--after".into(),
+            fx.t_sibling.clone(),
+        ],
+        "show" => vec!["show".into(), fx.t_ready.clone()],
+        "unarchive" => vec!["unarchive".into(), fx.t_archived.clone()],
+        "uncheck" => vec!["uncheck".into(), format!("{}#1", fx.t_ready)],
+        other => panic!("no command line for `{other}`"),
+    }
+}
+
+/// Every `needs_dir=false` command path must appear in the argv table or in
+/// COVERED_ELSEWHERE. This stops the table drifting behind the derive.
+#[test]
+fn needs_dir_false_paths_are_all_covered() {
+    let mut expected: Vec<String> = Command::specs()
+        .iter()
+        .filter(|s| !s.needs_dir)
+        .map(|s| s.path.join(" "))
+        .collect();
+    expected.sort();
+
+    // Build the list of paths handled by ignore_dir_args by probing it.
+    let mut covered: Vec<String> = Vec::new();
+    for spec in Command::specs() {
+        if spec.needs_dir {
+            continue;
+        }
+        let path = spec.path.join(" ");
+        if COVERED_ELSEWHERE.contains(&path.as_str()) {
+            covered.push(path);
+        } else {
+            // Probe: if ignore_dir_args panics, the path is not covered.
+            let dummy = Fixture {
+                t_draft: "X-1".into(),
+                t_ready: "X-2".into(),
+                t_active: "X-3".into(),
+                t_done: "X-4".into(),
+                t_sibling: "X-5".into(),
+                t_archivable: "X-6".into(),
+                t_archived: "X-7".into(),
+                t_dep_a: "X-8".into(),
+                t_dep_b: "X-9".into(),
+                comment_id: 1,
+            };
+            let _ = ignore_dir_args(&path, &dummy);
+            covered.push(path);
+        }
+    }
+    covered.sort();
+    assert_eq!(
+        expected, covered,
+        "a needs_dir=false command is missing from ignore_dir_args"
+    );
+}
+
+/// For every `needs_dir=false` command (except those in COVERED_ELSEWHERE),
+/// run it from four different working directories against the same database
+/// state and assert the result is identical.
+#[test]
+fn needs_dir_false_commands_ignore_the_working_directory() {
+    let e = Env::with_flags(FLAGS);
+    let project = make_repo(e.path(), "my-app");
+    let dirs = cwds(&e, &project);
+    let fx = build_fixture(&e, &project);
+
+    // Take one snapshot after fixture setup; every command restores from this.
+    let snap = e.snapshot();
+    let pre_dump: Vec<String> = dump(&e.db()).iter().map(|r| redact(r)).collect();
+
+    let mut tested = 0;
+    for spec in Command::specs() {
+        if spec.needs_dir || COVERED_ELSEWHERE.contains(&spec.path.join(" ").as_str()) {
+            continue;
+        }
+        let path = spec.path.join(" ");
+        let args = ignore_dir_args(&path, &fx);
+        let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+
+        struct Result {
+            code: Option<i32>,
+            stdout: String,
+            stderr: String,
+            db: Vec<String>,
+        }
+        let mut results = Vec::new();
+
+        for (_label, cwd) in &dirs {
+            e.restore_from(&snap);
+            let out = e.run_at(cwd, &arg_refs);
+            results.push(Result {
+                code: out.status.code(),
+                stdout: redact(&String::from_utf8_lossy(&out.stdout)),
+                stderr: redact(&String::from_utf8_lossy(&out.stderr)),
+                db: dump(&e.db()).iter().map(|r| redact(r)).collect(),
+            });
+        }
+
+        // Baseline must exit 0.
+        assert_eq!(
+            results[0].code,
+            0.into(),
+            "{path}: baseline (project) exited {:?}",
+            results[0].code
+        );
+
+        // Every other cwd must produce the same output and db state.
+        for (i, r) in results[1..].iter().enumerate() {
+            assert_eq!(
+                (r.code, &r.stdout, &r.stderr, &r.db),
+                (
+                    results[0].code,
+                    &results[0].stdout,
+                    &results[0].stderr,
+                    &results[0].db
+                ),
+                "{path}: result from '{}' differs from project baseline",
+                dirs[i + 1].0
+            );
+        }
+
+        // A writes command must actually change the database.
+        if spec.writes {
+            let baseline_db_redacted = &results[0].db;
+            assert_ne!(
+                baseline_db_redacted, &pre_dump,
+                "{path}: writes spec but the db did not change"
+            );
+        }
+
+        tested += 1;
+    }
+    assert!(tested > 0, "no needs_dir=false commands were tested");
+}
+
+/// Verify that `web` and `web status` behave identically regardless of cwd.
+/// These are handled separately because a server holds the database open.
+#[test]
+fn web_and_web_status_ignore_the_working_directory() {
+    // Use two separate environments so each can have its own server without
+    // the "one server per database" rule causing conflicts.
+    let e1 = Env::with_flags(FLAGS);
+    let e2 = Env::with_flags(FLAGS);
+
+    // Set up identical state in both: create a ticket via a project repo.
+    let repo1 = make_repo(e1.path(), "my-app");
+    e1.ok_at(&repo1, &["add", "Hello", "--status", "ready"]);
+
+    // For e2, use the same repo name so the Project key matches.
+    let repo2 = make_repo(e2.path(), "my-app");
+    e2.ok_at(&repo2, &["add", "Hello", "--status", "ready"]);
+
+    // Spawn web in e1 from the project dir; in e2 from a plain non-repo dir.
+    let plain = e2.path().join("plain");
+    std::fs::create_dir_all(&plain).unwrap();
+
+    let web_project = e1.spawn_web_at(&repo1, &[], &[]);
+    let web_plain = e2.spawn_web_at(&plain, &[], &[]);
+
+    // Fetch the list page from each server and compare redacted bodies.
+    let page = "/";
+    let body_project = redact(&web_project.get(page).body);
+    let body_plain = redact(&web_plain.get(page).body);
+    assert_eq!(
+        body_project, body_plain,
+        "web: page body differs between project cwd and plain cwd"
+    );
+
+    // Kill both servers.
+    drop(web_project);
+    drop(web_plain);
+
+    // Now verify `web status` from different cwds when no server is running.
+    // Both should report the same exit code and output for their own db.
+    let out_from_project = e1.run_at(&repo1, &["web", "status"]);
+    let out_from_plain = e1.run_at(&plain, &["web", "status"]);
+    assert_eq!(
+        out_from_project.status.code(),
+        out_from_plain.status.code(),
+        "web status: exit code differs between cwds"
+    );
+    assert_eq!(
+        redact(&String::from_utf8_lossy(&out_from_project.stdout)),
+        redact(&String::from_utf8_lossy(&out_from_plain.stdout)),
+        "web status: stdout differs between cwds"
+    );
 }

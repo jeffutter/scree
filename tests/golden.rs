@@ -5,33 +5,10 @@
 
 mod common;
 
-use common::Env;
+use common::{Env, redact};
 
 /// Every golden command carries these globals.
 const FLAGS: &[&str] = &["--author", "bob", "--session", "sess1", "--role", "agent"];
-
-/// Replace every `YYYY-MM-DDTHH:MM:SSZ` with `TS`.
-fn redact(s: &str) -> String {
-    let b = s.as_bytes();
-    let shape = b"dddd-dd-ddTdd:dd:ddZ";
-    let mut out = String::new();
-    let mut i = 0;
-    while i < b.len() {
-        let hit = i + shape.len() <= b.len()
-            && shape.iter().enumerate().all(|(j, c)| match c {
-                b'd' => b[i + j].is_ascii_digit(),
-                c => b[i + j] == *c,
-            });
-        if hit {
-            out.push_str("TS");
-            i += shape.len();
-        } else {
-            out.push(b[i] as char);
-            i += 1;
-        }
-    }
-    out
-}
 
 fn check(name: &str, actual: &str) {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
