@@ -187,7 +187,7 @@ Proof:
 
 ## Logging
 
-One line per request on stderr: `scree web: METHOD ROUTE STATUS`, plus the error kind (`refused`, `conflict`, `not_found`, `usage`, `database`, `failure`, `busy`) when the handler failed. A 5xx appends `: DETAIL`, which the client never sees. `ROUTE` is the path without the query.
+One line per request on stderr: `scree web: METHOD ROUTE STATUS`, plus the error kind (`usage`, `not_found`, `invalid`, `refused`, `conflict`, `failure`, `storage`, `busy`) when the handler failed. A 5xx appends `: DETAIL`, which the client never sees. `ROUTE` is the path without the query.
 
 ## Test routes
 

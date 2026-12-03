@@ -87,8 +87,8 @@ pub async fn guard(State(rule): State<Arc<HostRule>>, req: Request, next: Next) 
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(CSP),
     );
-    // One line per request. A failed handler adds its kind, and for a 500 the
-    // detail the client was not shown.
+    // One line per request. A failed handler adds its kind; when the responder
+    // withheld a detail from the client it appends that too.
     let status = resp.status().as_u16();
     match resp.extensions().get::<Logged>() {
         Some(Logged {

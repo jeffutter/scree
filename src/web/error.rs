@@ -28,6 +28,8 @@ pub fn status(e: &Error) -> StatusCode {
 /// [`WebError`] as a response extension and read once by the guard.
 #[derive(Clone, Debug)]
 pub struct Logged {
+    /// The belay category code (see `Category::code()`); matches the Errors
+    /// table in docs/web-ui.md.
     pub kind: &'static str,
     /// Detail withheld from the client (5xx only); goes on the log line.
     pub detail: Option<String>,
@@ -36,9 +38,10 @@ pub struct Logged {
 const GENERIC: &str = "Something went wrong. The terminal running scree web has the details.";
 
 /// The generic hint a page shows when it cannot read the database. Records
-/// the real error in `slot` so [`LoggedExt::logged`] can put it on the request
-/// log line; the client never sees it. Returns the HTTP status derived from
-/// the error's category alongside the message.
+/// the real error (with its belay category code as the kind) in `slot` so
+/// [`LoggedExt::logged`] can put it on the request log line; the client never
+/// sees it. Returns the HTTP status derived from the error's category alongside
+/// the message.
 pub fn unreadable(e: &Error, slot: &mut Option<Logged>) -> (StatusCode, String) {
     let category = e.category();
     *slot = Some(Logged {

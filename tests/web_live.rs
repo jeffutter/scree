@@ -189,5 +189,9 @@ fn unreadable_database_is_a_generic_500_and_the_detail_is_logged() {
         std::thread::sleep(Duration::from_millis(20));
     };
     let line = line.expect("a 500 log line");
+    // SCR-102 regression: the kind must be the belay category code "storage",
+    // never the old variant name "database".
+    assert!(line.contains("500 storage"), "{line}");
+    assert!(!line.contains("500 database"), "{line}");
     assert!(line.contains("not a database"), "{line}");
 }
