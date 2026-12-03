@@ -3,10 +3,10 @@
 Things belay lacks or does differently from what scree needs, found while
 porting. Each entry: tried / expected / happened / suggested fix. Entries under "Clippy lint exceptions (SCR-78)" were fixed in belay.
 
-Belay is locked at `ce81bd97cd3d09a22d6d698d247a1c9cd2ae0123`, the `v0.1.0`
-release tag. Two places name it as a tag: `Cargo.toml` (`tag = "v0.1.0"`, seven
-dependencies) and `flake.nix` (`github:jeffutter/belay?ref=v0.1.0`). Three name
-the full sha: `Cargo.lock` (eight belay packages, all `#ce81bd97...`),
+Belay is locked at `cf52bf1761b591659da332a501ea8db78ce52ed0`, the `v0.1.1`
+release tag. Two places name it as a tag: `Cargo.toml` (`tag = "v0.1.1"`, seven
+dependencies) and `flake.nix` (`github:jeffutter/belay?ref=v0.1.1`). Three name
+the full sha: `Cargo.lock` (eight belay packages, all `#cf52bf17...`),
 `flake.lock` (node `belay`), and the three CI workflows (`ci.yml`, `cd.yml`,
 `audit.yml`), which pin a sha after `@` because that is the only thing that makes
 a reusable-workflow ref immutable. The `belay-pins` check (`flake.nix`) compares `flake.lock`'s rev against every
@@ -198,7 +198,7 @@ The path used at the time was a session scratchpad that may be gone.
 - New: an assertion that the host is macOS or Linux. Same: unit text, `SCREE_DB`, `PATH` (git first, `path = pkgs: [ pkgs.git ]`), `Restart=always`, `RestartSec=5` (`restartSec = "5"`), log file names. The rendered Linux unit has one `ExecStart` line (read from `checks.x86_64-linux.home-module`).
 - `homeManagerModules.default` is now `import ./nix/home-module.nix { inherit self belay; }` because the module needs belay's `lib`.
 - `mkTool` `src` must be a fileset; scree lists `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `src`, `tests`, `skill` and `docs` (`src/web/assets.rs` includes `docs/design-system/tokens.css`).
-- Flake inputs: `belay` follows scree's `nixpkgs`, `flake-utils`, `rust-overlay`, `crane` and `home-manager`. Its input URL pins the `v0.1.0` release tag (`?ref=v0.1.0`) and `flake.lock` locks that to the commit named in the lock statement above, so `nix flake update belay` cannot drift ahead of what Cargo resolves. After a belay history rewrite, raise the tag in `Cargo.toml` and `flake.nix`, then re-lock with `nix flake update belay` and `cargo update -p belay-core`.
+- Flake inputs: `belay` follows scree's `nixpkgs`, `flake-utils`, `rust-overlay`, `crane` and `home-manager`. Its input URL pins the `v0.1.1` release tag (`?ref=v0.1.1`) and `flake.lock` locks that to the commit named in the lock statement above, so `nix flake update belay` cannot drift ahead of what Cargo resolves. After a belay history rewrite, raise the tag in `Cargo.toml` and `flake.nix`, then re-lock with `nix flake update belay` and `cargo update -p belay-core`.
 - Fixed in scree, not belay: the web request log lost the cause of a 500 (`storage: database error` with no "not a database") because `Error::Db` has fixed text. `src/web/error.rs` now logs `belay_core::ErrorBody::new(&err).message`, the text plus the cause chain; `tests/web_live.rs unreadable_database_is_a_generic_500_and_the_detail_is_logged` passes again.
 - Untracked files are invisible to a flake build, so `git add -N` was run on the new files (`clippy.toml`, `src/lifecycle.rs`, `src/notes.rs`, `tests/specs.rs`, `docs/belay-findings.md`) for `nix flake check`. Use the same trick for future untracked files.
 
@@ -260,15 +260,15 @@ The tree now has 42 leaf commands and 743 tests.
 
 - Tried: the import positional was a plain `PathBuf`, so `scree import -` failed, and scree had its own byte rules for reading stdin.
 - Expected: `scree import -` should read stdin like every other text argument.
-- Happened: `belay_cli::ByteSource` owns the byte rules (`src/cli.rs:296`; `-` reads stdin to 16 MiB, terminal stdin refused) and `import::load` handles the unchecked path branch (empty path, over-limit, non-UTF-8). Cross-ref the ByteSource ask in SCR-101 (1).
-- Resolved (SCR-87).
+- Happened: `belay_cli::ByteSource` owns the byte rules (`src/cli.rs:296`; `-` reads stdin to 16 MiB, terminal stdin refused) and `import::load` handles the unchecked path branch (empty path, over-limit, non-UTF-8). The default help described an html Bundle; `source_help!(ImportPath, ...)` now states the correct sentence (v0.1.1).
+- Resolved (SCR-87, SCR-101, SCR-109).
 
 ## The colour rule and the Unicode rule lived twice (SCR-88, SCR-89)
 
 - Tried: `output::use_color` and a second copy in `src/tui/theme.rs` decided colour; `graph::use_unicode` and another heuristic in theme.rs decided glyphs, with different defaults.
 - Expected: one predicate per decision, threaded from the CLI.
-- Happened: `Cli::style()` is threaded into the TUI (`src/lib.rs:147`) and `output::use_unicode` (`src/output.rs:527`) is the one predicate — unset locale means Unicode, `TERM=dumb`/`TERM=linux` force ASCII. `tests/common/mod.rs` scrubs `TERM`/`LANG`/`LC_ALL`/`LC_CTYPE` so results do not depend on the host. Remaining ask: a `Style` constructor from an `Env` (SCR-101 (3)) for surfaces that never hold a `Cli`.
-- Resolved (SCR-88, SCR-89).
+- Happened: `belay_core::Style::from_env(&env)` (v0.1.1) gives the TUI its colour choice without threading `Cli::style()`. `output::use_unicode` (`src/output.rs`) is the one glyph predicate. `belay_test::isolated_command` scrubs `TERM`/`LANG`/`LC_ALL`/`LC_CTYPE` so results do not depend on the host.
+- Resolved (SCR-88, SCR-89, SCR-101, SCR-109).
 
 ## Diagnostics went unused (SCR-93)
 
@@ -281,7 +281,7 @@ The tree now has 42 leaf commands and 743 tests.
 
 - Tried: `belay_sqlite::Database::report(path)` which calls `connect_read_only` internally.
 - Expected: reading a WAL-mode database's schema version without creating any files.
-- Happened: SQLite creates `-wal` and `-shm` beside the database when opening a WAL-mode file read-only. belay documents this: "SQLite may still create the `-wal` and `-shm` files beside it" (`belay-sqlite/src/lib.rs:163-166` at rev ce81bd97).
+- Happened: SQLite creates `-wal` and `-shm` beside the database when opening a WAL-mode file read-only. belay documents this: "SQLite may still create the `-wal` and `-shm` files beside it" (`belay-sqlite/src/lib.rs:165-167` at rev cf52bf1).
 - Suggested fix: none in belay; the behavior is inherent to SQLite's WAL implementation. A tool that must avoid side-effects should read `user_version` from the file header (offset 60, 4 bytes big-endian) when no live WAL needs joining.
 - Resolved (SCR-104): scree's `db::read_only_report` reads the header directly when `<path>-wal` is absent or zero-byte, and falls back to `DATABASE.report` only when a non-empty WAL exists (the siblings are already there).
 
@@ -306,7 +306,7 @@ The tree now has 42 leaf commands and 743 tests.
 - Everything is committed on main; the port landed across SCR-55..SCR-99.
 - The new binary was never run on the real database; compatibility was checked on `sqlite3 .backup` copies and temp databases only.
 - macOS: the launchd path of `mkServiceModule` was not run; only the Linux unit text was read back from `checks.x86_64-linux.home-module`.
-- Open follow-ups: SCR-101 (three belay asks, draft), SCR-102..SCR-106 (ready).
+- SCR-101 shipped in belay v0.1.1; its three scree-side adoptions landed in SCR-109.
 - SCR-77 is still `ready` even though its code shipped in `9ad90c5` — bookkeeping debt, not closed here.
 - Design doc "Behavior that changes" table: the suggested rows above (git cannot run, discovery exit 8, non-UTF-8 stdin exit, terminal stdin refusal, error format under `--text`, `skill --check` wording) are not yet added to it. No such table exists anywhere under `docs/` today, so the suggested rows remain unplaced.
 - Non-UTF-8 stdin now exits 4 (`invalid`), decided in SCR-77 in favour of belay's category.
@@ -322,11 +322,11 @@ The tree now has 42 leaf commands and 743 tests.
 
 Seven places name the pin (see the lock statement at the top): the tag in
 `Cargo.toml` and `flake.nix`, then `Cargo.lock`, `flake.lock`, and the three CI
-workflows. If belay's history is rewritten, the commit behind `v0.1.0` gets a new
+workflows. If belay's history is rewritten, the commit behind `v0.1.1` gets a new
 sha. Re-lock all seven in this order:
 
-1. Update the `tag = "v0.1.0"` in `Cargo.toml` (seven belay lines) and
-   `?ref=v0.1.0` in `flake.nix` if the tag was moved. If the tag still points
+1. Update the `tag = "v0.1.1"` in `Cargo.toml` (seven belay lines) and
+   `?ref=v0.1.1` in `flake.nix` if the tag was moved. If the tag still points
    at the right release, skip this step.
 2. `cargo update -p belay-core` — cargo resolves from the manifest, so
    Cargo.toml must be correct before this command can succeed. A revision the

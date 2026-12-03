@@ -13,6 +13,18 @@ fn skill_and_its_check_do_not_create_the_database() {
 }
 
 #[test]
+fn import_help_states_json_not_html_bundle() {
+    let e = Env::new();
+    let help = String::from_utf8(e.run(&["import", "--help"]).stdout).unwrap();
+    let line = help
+        .lines()
+        .find(|l| l.trim_start().starts_with("<PATH>"))
+        .expect("import --help lists PATH");
+    assert!(line.contains("JSON file to import"), "{line}");
+    assert!(!line.contains("html Bundle"), "{line}");
+}
+
+#[test]
 fn criterion_help_keeps_the_repeatable_and_decision_add_guidance() {
     let e = Env::new();
     let help = String::from_utf8(e.run(&["add", "--help"]).stdout).unwrap();

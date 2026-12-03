@@ -33,7 +33,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use belay_core::Role;
-use belay_core::{Caller, Env, Style};
+use belay_core::{Caller, Env};
 use belay_core::{Diagnostics, FormatReport, RoleReport};
 use belay_core::{Format, FormatReason, RawText, Reply, Warning};
 use cli::{
@@ -90,7 +90,6 @@ fn start_tui(
     project: Option<&Path>,
     identity: &Caller,
     env: &Env,
-    style: Style,
     cwd: &Path,
     advisor: &RefCell<Vec<Warning>>,
 ) -> Result<()> {
@@ -110,7 +109,6 @@ fn start_tui(
         project_root.as_deref(),
         identity,
         env,
-        style,
     )
 }
 
@@ -151,15 +149,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
             None => cli.caller_with_role(Role::Human).expect(HUMAN_ROLE),
         };
         let advisor: RefCell<Vec<Warning>> = Default::default();
-        let result = start_tui(
-            db,
-            project.as_deref(),
-            &caller,
-            env,
-            cli.style(),
-            cwd,
-            &advisor,
-        );
+        let result = start_tui(db, project.as_deref(), &caller, env, cwd, &advisor);
         return advised(cli, &advisor, result.map(|()| RawText::empty()));
     }
     if let Some(Command::Web {
@@ -615,6 +605,7 @@ mod tui_scope_tests {
 #[cfg(test)]
 mod tui_reply_tests {
     use super::*;
+    use belay_core::Style;
     use belay_core::{Render, Report};
 
     /// The TUI reply carries sweep advisories as warnings while rendering as

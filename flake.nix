@@ -14,7 +14,7 @@
     # `belay-pins` check verifies Cargo.toml tags, Cargo.lock sources, and workflow refs
     # against flake.lock. See docs/belay-findings.md "Re-lock" for the procedure.
     belay = {
-      url = "github:jeffutter/belay?ref=v0.1.0";
+      url = "github:jeffutter/belay?ref=v0.1.1";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.flake-utils.follows = "flake-utils";
       inputs.rust-overlay.follows = "rust-overlay";

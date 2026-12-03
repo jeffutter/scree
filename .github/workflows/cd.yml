@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   publish:
-    uses: jeffutter/belay/.github/workflows/rust-release.yml@ce81bd97cd3d09a22d6d698d247a1c9cd2ae0123
+    uses: jeffutter/belay/.github/workflows/rust-release.yml@cf52bf1761b591659da332a501ea8db78ce52ed0
     with:
       binary: scree
       cachix-name: jeffutter

@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use belay_cli::{
     ByteSource, MIB, OptionalPositionalText, PositionalText, RepeatedText, TextArg, TitleFlag,
-    TitlePositional, text_name,
+    TitlePositional, source_help, text_name,
 };
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
@@ -99,6 +99,10 @@ text_name!(
     "Why this answer, or `-` for stdin",
     MIB
 );
+
+// Scree imports JSON files, not html Bundles; the default ByteSource help
+// describes a directory of html, so ImportPath states its own sentence.
+source_help!(ImportPath, "JSON file to import, or `-` for stdin");
 
 // The same prefix and human name as in `TOOL`.
 belay_cli::global_args!("SCREE", human = "human");
@@ -291,9 +295,9 @@ pub struct ExportArgs {
 
 #[derive(Debug, Args)]
 pub struct ImportArgs {
-    /// The export file, or `-` for standard input
+    /// JSON file to import, or `-` for stdin
     #[command(flatten)]
-    pub source: ByteSource,
+    pub source: ByteSource<ImportPath>,
 }
 
 #[derive(Debug, Args)]

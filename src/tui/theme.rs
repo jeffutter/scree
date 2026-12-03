@@ -1,6 +1,6 @@
-//! Colors, icons and borders. Colour arrives from the caller's `Style`; glyph
+//! Colors, icons and borders. Colour comes from [`TextStyle::from_env`]; glyph
 //! capability comes from [`crate::output::use_unicode`] so widgets never branch on
-//! the environment.
+//! the environment beyond reading it once.
 
 use ratatui::style::{Color, Modifier, Style};
 
@@ -28,11 +28,11 @@ impl Theme {
         Theme { color, unicode }
     }
 
-    /// Color comes from the caller's `TextStyle`; Unicode is decided by
-    /// [`crate::output::use_unicode`].
-    pub fn from_style_and_env(style: &TextStyle, env: &Env) -> Self {
+    /// Build a theme from the environment alone: colour via
+    /// [`TextStyle::from_env`], Unicode via [`crate::output::use_unicode`].
+    pub fn from_env(env: &Env) -> Self {
         Theme {
-            color: style.color,
+            color: TextStyle::from_env(env).color,
             unicode: crate::output::use_unicode(env),
         }
     }
@@ -172,10 +172,39 @@ mod tests {
     }
 
     #[test]
-    fn theme_takes_colour_from_the_style_argument() {
-        let no_tty = env(&[], false);
-        assert!(Theme::from_style_and_env(&TextStyle { color: true }, &no_tty).color);
-        assert!(!Theme::from_style_and_env(&TextStyle { color: false }, &no_tty).color);
+    fn theme_colour_follows_env() {
+        // stdout_tty=true, NO_COLOR unset → colour
+        let tty = Env {
+            vars: Default::default(),
+            stdin_tty: true,
+            stdout_tty: true,
+            ..Env::default()
+        };
+        assert!(Theme::from_env(&tty).color);
+        // stdout_tty=false → no colour
+        let pipe = Env {
+            vars: Default::default(),
+            stdin_tty: false,
+            stdout_tty: false,
+            ..Env::default()
+        };
+        assert!(!Theme::from_env(&pipe).color);
+        // stdout_tty=true, NO_COLOR="1" → no colour
+        let nc = Env {
+            vars: [("NO_COLOR".into(), "1".into())].into_iter().collect(),
+            stdin_tty: true,
+            stdout_tty: true,
+            ..Env::default()
+        };
+        assert!(!Theme::from_env(&nc).color);
+        // stdout_tty=true, NO_COLOR="" (empty) → colour (empty means unset)
+        let empty = Env {
+            vars: [("NO_COLOR".into(), "".into())].into_iter().collect(),
+            stdin_tty: true,
+            stdout_tty: true,
+            ..Env::default()
+        };
+        assert!(Theme::from_env(&empty).color);
     }
 
     #[test]
@@ -228,8 +257,7 @@ mod tests {
             vec![],
         ] {
             let e = env(vars, true);
-            let style = TextStyle { color: false };
-            let theme_unicode = Theme::from_style_and_env(&style, &e).unicode;
+            let theme_unicode = Theme::from_env(&e).unicode;
             assert_eq!(
                 theme_unicode,
                 crate::output::use_unicode(&e),

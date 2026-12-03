@@ -41,13 +41,13 @@ tracing = "0.1"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "signal", "sync", "time", "macros"] }
 
 # belay: the shared CLI contract (flags, caller, output, exit codes). All seven
-# belay dependencies (the six here plus belay-test below) pin the v0.1.0 release.
-belay-cli = { git = "https://github.com/jeffutter/belay", tag = "v0.1.0" }
-belay-core = { git = "https://github.com/jeffutter/belay", tag = "v0.1.0" }
-belay-skill = { git = "https://github.com/jeffutter/belay", tag = "v0.1.0" }
-belay-sqlite = { git = "https://github.com/jeffutter/belay", tag = "v0.1.0" }
-belay-git = { git = "https://github.com/jeffutter/belay", tag = "v0.1.0" }
-belay-discovery = { git = "https://github.com/jeffutter/belay", tag = "v0.1.0" }
+# belay dependencies (the six here plus belay-test below) pin the v0.1.1 release.
+belay-cli = { git = "https://github.com/jeffutter/belay", tag = "v0.1.1" }
+belay-core = { git = "https://github.com/jeffutter/belay", tag = "v0.1.1" }
+belay-skill = { git = "https://github.com/jeffutter/belay", tag = "v0.1.1" }
+belay-sqlite = { git = "https://github.com/jeffutter/belay", tag = "v0.1.1" }
+belay-git = { git = "https://github.com/jeffutter/belay", tag = "v0.1.1" }
+belay-discovery = { git = "https://github.com/jeffutter/belay", tag = "v0.1.1" }
 
 [features]
 # Routes that exist only so tests can drive the error contract and the live
@@ -55,7 +55,7 @@ belay-discovery = { git = "https://github.com/jeffutter/belay", tag = "v0.1.0" }
 test-routes = []
 
 [dev-dependencies]
-belay-test = { git = "https://github.com/jeffutter/belay", tag = "v0.1.0" }
+belay-test = { git = "https://github.com/jeffutter/belay", tag = "v0.1.1" }
 insta = "1.49.0"
 rusqlite = "0.43.0"
 serde_json = "1.0.154"

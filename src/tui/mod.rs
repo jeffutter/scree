@@ -22,7 +22,7 @@ use ratatui::crossterm::event;
 use rusqlite::Connection;
 
 use crate::error::{Error, Result};
-use belay_core::{Caller, Category, Env, Style};
+use belay_core::{Caller, Category, Env};
 use state::{Effect, Event, State, update};
 
 /// Refuse before anything touches the terminal or the database.
@@ -43,7 +43,6 @@ fn terminal_err(e: std::io::Error) -> Error {
     Error::caused(Category::Failure, "terminal error", e)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn run(
     conn: &mut Connection,
     db_path: &Path,
@@ -52,13 +51,12 @@ pub fn run(
     project_root: Option<&Path>,
     identity: &Caller,
     env: &Env,
-    style: Style,
 ) -> Result<()> {
     let changes = spawn_watcher(db_path)?;
     let mut state = State::starting_in(
         scope,
         format!("{}/{}", identity.role_label, identity.author),
-        theme::Theme::from_style_and_env(&style, env),
+        theme::Theme::from_env(env),
     );
     let _guard = terminal::Guard::enter().map_err(terminal_err)?;
     let mut term = Terminal::new(CrosstermBackend::new(terminal::out())).map_err(terminal_err)?;

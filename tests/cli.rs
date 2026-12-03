@@ -62,13 +62,16 @@ fn bare_human_on_tty_lists_tickets() {
         return; // no script(1) here
     }
     let inner = e.cmd(&[]);
-    let mut line = String::new();
+    // env(1) requires all -u flags before KEY=VAL assignments, then the command.
+    let mut removes = String::new();
+    let mut assigns = String::new();
     for (k, v) in inner.get_envs() {
         match v {
-            Some(v) => line.push_str(&format!("{}={:?} ", k.to_string_lossy(), v)),
-            None => line.push_str(&format!("-u {} ", k.to_string_lossy())),
+            Some(v) => assigns.push_str(&format!("{}={:?} ", k.to_string_lossy(), v)),
+            None => removes.push_str(&format!("-u {} ", k.to_string_lossy())),
         }
     }
+    let line = format!("{removes}{assigns}");
     let prog = inner.get_program().to_string_lossy().to_string();
     let dir = inner.get_current_dir().unwrap().to_path_buf();
     let out = std::process::Command::new("script")
