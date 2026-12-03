@@ -14,6 +14,10 @@ use common::{Env, dump, git_cmd, redact};
 
 /// Commands whose behaviour is verified by a separate test rather than the
 /// argv table (they spawn servers or hold the database open).
+///
+/// A `needs_dir=false` command must not consult the caller's directory itself;
+/// a path the caller hands over is resolved by the operating system, so the
+/// table always passes absolute paths.
 const COVERED_ELSEWHERE: [&str; 2] = ["web", "web status"];
 
 /// Every command that runs by itself, as a space-joined path. A group (a
@@ -226,7 +230,8 @@ fn cwds(e: &Env, project: &Path) -> Vec<(&'static str, PathBuf)> {
     ]
 }
 
-/// Ticket ids captured during fixture setup.
+/// Ticket ids captured during fixture setup, plus the absolute directory
+/// holding payload files for file-form argv lines.
 struct Fixture {
     t_draft: String,
     t_ready: String,
@@ -238,6 +243,7 @@ struct Fixture {
     t_dep_a: String,
     t_dep_b: String,
     comment_id: i64,
+    payload_dir: PathBuf,
 }
 
 const FLAGS: &[&str] = &["--author", "bot", "--session", "s1", "--role", "agent"];
@@ -273,6 +279,21 @@ fn build_fixture(e: &Env, project: &Path) -> Fixture {
         .as_i64()
         .unwrap();
 
+    // Write payload files for file-form argv lines. Each file contains text
+    // byte-identical to the inline literal used in the corresponding argv line.
+    let payload_dir = e.path().join("payloads");
+    std::fs::create_dir_all(&payload_dir).unwrap();
+    write_payload(&payload_dir, "reason.txt", "not needed");
+    write_payload(&payload_dir, "evidence.txt", "ev");
+    write_payload(&payload_dir, "body_note.txt", "a note");
+    write_payload(&payload_dir, "body_edited.txt", "edited");
+    write_payload(&payload_dir, "criterion.txt", "new criterion");
+    write_payload(&payload_dir, "question.txt", "Q?");
+    write_payload(&payload_dir, "option_x.txt", "x");
+    write_payload(&payload_dir, "option_y.txt", "y");
+    write_payload(&payload_dir, "description.txt", "file description");
+    write_payload(&payload_dir, "handoff.txt", "done: shipped it");
+
     Fixture {
         t_draft,
         t_ready,
@@ -284,85 +305,172 @@ fn build_fixture(e: &Env, project: &Path) -> Fixture {
         t_dep_a,
         t_dep_b,
         comment_id,
+        payload_dir,
     }
 }
 
-/// A command line for each `needs_dir=false` command, referencing fixture
-/// entities. A dir=false command with no arm here panics, so adding one means
-/// writing its line.
-fn ignore_dir_args(path: &str, fx: &Fixture) -> Vec<String> {
+/// Write a payload file with no trailing newline so its content matches the
+/// inline literal byte-for-byte.
+fn write_payload(dir: &Path, name: &str, content: &str) {
+    std::fs::write(dir.join(name), content.as_bytes()).unwrap();
+}
+
+/// One or more command lines for each `needs_dir=false` command, referencing
+/// fixture entities. The first line always uses inline text; for the eight
+/// text-carrying commands a second line exercises the `--*-file` input form
+/// with an absolute path. A dir=false command with no line here panics, so
+/// adding one means writing its line.
+fn ignore_dir_args(path: &str, fx: &Fixture) -> Vec<Vec<String>> {
     let cid = fx.comment_id.to_string();
+    let p = |name: &str| fx.payload_dir.join(name).to_str().unwrap().to_string();
     match path {
-        "abandon" => vec!["abandon".into(), fx.t_draft.clone(), "not needed".into()],
-        "archive" => vec!["archive".into(), fx.t_archivable.clone()],
+        "abandon" => vec![
+            vec!["abandon".into(), fx.t_draft.clone(), "not needed".into()],
+            vec![
+                "abandon".into(),
+                fx.t_draft.clone(),
+                "--reason-file".into(),
+                p("reason.txt"),
+            ],
+        ],
+        "archive" => vec![vec!["archive".into(), fx.t_archivable.clone()]],
         "check" => vec![
-            "check".into(),
-            format!("{}#1", fx.t_ready),
-            "--evidence".into(),
-            "ev".into(),
+            vec![
+                "check".into(),
+                format!("{}#1", fx.t_ready),
+                "--evidence".into(),
+                "ev".into(),
+            ],
+            vec![
+                "check".into(),
+                format!("{}#1", fx.t_ready),
+                "--evidence-file".into(),
+                p("evidence.txt"),
+            ],
         ],
         "comment add" => vec![
-            "comment".into(),
-            "add".into(),
-            fx.t_ready.clone(),
-            "a note".into(),
+            vec![
+                "comment".into(),
+                "add".into(),
+                fx.t_ready.clone(),
+                "a note".into(),
+            ],
+            vec![
+                "comment".into(),
+                "add".into(),
+                fx.t_ready.clone(),
+                "--body-file".into(),
+                p("body_note.txt"),
+            ],
         ],
         "comment edit" => vec![
-            "comment".into(),
-            "edit".into(),
-            fx.t_ready.clone(),
-            cid.clone(),
-            "edited".into(),
+            vec![
+                "comment".into(),
+                "edit".into(),
+                fx.t_ready.clone(),
+                cid.clone(),
+                "edited".into(),
+            ],
+            vec![
+                "comment".into(),
+                "edit".into(),
+                fx.t_ready.clone(),
+                cid,
+                "--body-file".into(),
+                p("body_edited.txt"),
+            ],
         ],
-        "comment rm" => vec!["comment".into(), "rm".into(), fx.t_ready.clone(), cid],
+        "comment rm" => vec![vec!["comment".into(), "rm".into(), fx.t_ready.clone(), cid]],
         "criteria add" => vec![
+            vec![
+                "criteria".into(),
+                "add".into(),
+                fx.t_ready.clone(),
+                "new criterion".into(),
+            ],
+            vec![
+                "criteria".into(),
+                "add".into(),
+                fx.t_ready.clone(),
+                "--criterion-file".into(),
+                p("criterion.txt"),
+            ],
+        ],
+        "criteria rm" => vec![vec![
             "criteria".into(),
-            "add".into(),
-            fx.t_ready.clone(),
-            "new criterion".into(),
-        ],
-        "criteria rm" => vec!["criteria".into(), "rm".into(), format!("{}#1", fx.t_ready)],
+            "rm".into(),
+            format!("{}#1", fx.t_ready),
+        ]],
         "decision add" => vec![
-            "decision".into(),
-            "add".into(),
-            fx.t_ready.clone(),
-            "Q?".into(),
-            "--option".into(),
-            "x".into(),
-            "--option".into(),
-            "y".into(),
+            vec![
+                "decision".into(),
+                "add".into(),
+                fx.t_ready.clone(),
+                "Q?".into(),
+                "--option".into(),
+                "x".into(),
+                "--option".into(),
+                "y".into(),
+            ],
+            vec![
+                "decision".into(),
+                "add".into(),
+                fx.t_ready.clone(),
+                "--question-file".into(),
+                p("question.txt"),
+                "--option-file".into(),
+                p("option_x.txt"),
+                "--option-file".into(),
+                p("option_y.txt"),
+            ],
         ],
-        "dep add" => vec![
+        "dep add" => vec![vec![
             "dep".into(),
             "add".into(),
             fx.t_draft.clone(),
             fx.t_dep_b.clone(),
-        ],
-        "dep rm" => vec![
+        ]],
+        "dep rm" => vec![vec![
             "dep".into(),
             "rm".into(),
             fx.t_dep_a.clone(),
             fx.t_dep_b.clone(),
-        ],
-        "draft" => vec!["draft".into(), fx.t_ready.clone()],
+        ]],
+        "draft" => vec![vec!["draft".into(), fx.t_ready.clone()]],
         "edit" => vec![
-            "edit".into(),
-            fx.t_ready.clone(),
-            "--title".into(),
-            "new title".into(),
+            vec![
+                "edit".into(),
+                fx.t_ready.clone(),
+                "--title".into(),
+                "new title".into(),
+            ],
+            vec![
+                "edit".into(),
+                fx.t_ready.clone(),
+                "--description-file".into(),
+                p("description.txt"),
+            ],
         ],
-        "ready" => vec!["ready".into(), fx.t_draft.clone()],
-        "release" => vec!["release".into(), fx.t_active.clone()],
-        "reopen" => vec!["reopen".into(), fx.t_done.clone()],
-        "reorder" => vec![
+        "ready" => vec![vec!["ready".into(), fx.t_draft.clone()]],
+        "release" => vec![
+            vec!["release".into(), fx.t_active.clone()],
+            vec![
+                "release".into(),
+                fx.t_active.clone(),
+                "--handoff-file".into(),
+                p("handoff.txt"),
+            ],
+        ],
+        "reopen" => vec![vec!["reopen".into(), fx.t_done.clone()]],
+        "reorder" => vec![vec![
             "reorder".into(),
             fx.t_ready.clone(),
             "--after".into(),
             fx.t_sibling.clone(),
-        ],
-        "show" => vec!["show".into(), fx.t_ready.clone()],
-        "unarchive" => vec!["unarchive".into(), fx.t_archived.clone()],
-        "uncheck" => vec!["uncheck".into(), format!("{}#1", fx.t_ready)],
+        ]],
+        "show" => vec![vec!["show".into(), fx.t_ready.clone()]],
+        "unarchive" => vec![vec!["unarchive".into(), fx.t_archived.clone()]],
+        "uncheck" => vec![vec!["uncheck".into(), format!("{}#1", fx.t_ready)]],
         other => panic!("no command line for `{other}`"),
     }
 }
@@ -400,8 +508,13 @@ fn needs_dir_false_paths_are_all_covered() {
                 t_dep_a: "X-8".into(),
                 t_dep_b: "X-9".into(),
                 comment_id: 1,
+                payload_dir: PathBuf::from("/nonexistent"),
             };
-            let _ = ignore_dir_args(&path, &dummy);
+            let lines = ignore_dir_args(&path, &dummy);
+            assert!(
+                !lines.is_empty(),
+                "ignore_dir_args returned no lines for `{path}`"
+            );
             covered.push(path);
         }
     }
@@ -413,8 +526,8 @@ fn needs_dir_false_paths_are_all_covered() {
 }
 
 /// For every `needs_dir=false` command (except those in COVERED_ELSEWHERE),
-/// run it from four different working directories against the same database
-/// state and assert the result is identical.
+/// run each of its argv lines from four different working directories against
+/// the same database state and assert every result is identical.
 #[test]
 fn needs_dir_false_commands_ignore_the_working_directory() {
     let e = Env::with_flags(FLAGS);
@@ -432,58 +545,82 @@ fn needs_dir_false_commands_ignore_the_working_directory() {
             continue;
         }
         let path = spec.path.join(" ");
-        let args = ignore_dir_args(&path, &fx);
-        let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+        let lines = ignore_dir_args(&path, &fx);
 
-        struct Result {
-            code: Option<i32>,
-            stdout: String,
-            stderr: String,
-            db: Vec<String>,
+        // Criterion 1: the eight text-carrying commands must have at least
+        // two argv lines (inline + file form).
+        let text_carrying = [
+            "abandon",
+            "check",
+            "comment add",
+            "comment edit",
+            "criteria add",
+            "decision add",
+            "edit",
+            "release",
+        ];
+        if text_carrying.contains(&path.as_str()) {
+            assert!(
+                lines.len() >= 2,
+                "{path}: expected at least 2 argv lines (inline + file form), got {}",
+                lines.len()
+            );
         }
-        let mut results = Vec::new();
 
-        for (_label, cwd) in &dirs {
-            e.restore_from(&snap);
-            let out = e.run_at(cwd, &arg_refs);
-            results.push(Result {
-                code: out.status.code(),
-                stdout: redact(&String::from_utf8_lossy(&out.stdout)),
-                stderr: redact(&String::from_utf8_lossy(&out.stderr)),
-                db: dump(&e.db()).iter().map(|r| redact(r)).collect(),
-            });
-        }
+        for (line_idx, args) in lines.iter().enumerate() {
+            let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
 
-        // Baseline must exit 0.
-        assert_eq!(
-            results[0].code,
-            0.into(),
-            "{path}: baseline (project) exited {:?}",
-            results[0].code
-        );
+            struct Result {
+                code: Option<i32>,
+                stdout: String,
+                stderr: String,
+                db: Vec<String>,
+            }
+            let mut results = Vec::new();
 
-        // Every other cwd must produce the same output and db state.
-        for (i, r) in results[1..].iter().enumerate() {
+            for (_label, cwd) in &dirs {
+                e.restore_from(&snap);
+                let out = e.run_at(cwd, &arg_refs);
+                results.push(Result {
+                    code: out.status.code(),
+                    stdout: redact(&String::from_utf8_lossy(&out.stdout)),
+                    stderr: redact(&String::from_utf8_lossy(&out.stderr)),
+                    db: dump(&e.db()).iter().map(|r| redact(r)).collect(),
+                });
+            }
+
+            let label = if line_idx == 0 { "inline" } else { "file" };
+
+            // Baseline must exit 0.
             assert_eq!(
-                (r.code, &r.stdout, &r.stderr, &r.db),
-                (
-                    results[0].code,
-                    &results[0].stdout,
-                    &results[0].stderr,
-                    &results[0].db
-                ),
-                "{path}: result from '{}' differs from project baseline",
-                dirs[i + 1].0
+                results[0].code,
+                0.into(),
+                "{path} [{label}]: baseline (project) exited {:?}",
+                results[0].code
             );
-        }
 
-        // A writes command must actually change the database.
-        if spec.writes {
-            let baseline_db_redacted = &results[0].db;
-            assert_ne!(
-                baseline_db_redacted, &pre_dump,
-                "{path}: writes spec but the db did not change"
-            );
+            // Every other cwd must produce the same output and db state.
+            for (i, r) in results[1..].iter().enumerate() {
+                assert_eq!(
+                    (r.code, &r.stdout, &r.stderr, &r.db),
+                    (
+                        results[0].code,
+                        &results[0].stdout,
+                        &results[0].stderr,
+                        &results[0].db
+                    ),
+                    "{path} [{label}]: result from '{}' differs from project baseline",
+                    dirs[i + 1].0
+                );
+            }
+
+            // A writes command must actually change the database.
+            if spec.writes {
+                assert_ne!(
+                    results[0].db, pre_dump,
+                    "{path} [{label}]: writes spec but the db did not change"
+                );
+            }
         }
 
         tested += 1;
