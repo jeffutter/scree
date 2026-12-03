@@ -83,6 +83,8 @@ fn tui_scope(project: Option<&Path>, cwd: &Path) -> Result<(belay_git::Scope, Op
 /// Starts the TUI. It is a human surface: the caller passes the Caller (Role
 /// human unless `--role` / `SCREE_ROLE` says otherwise). Refuses before the
 /// database or terminal is touched, then sweeps once like the other commands.
+/// Sweep advisories are pushed into `advisor` so the caller can attach them to
+/// the reply.
 fn start_tui(
     db: Option<PathBuf>,
     project: Option<&Path>,
@@ -90,11 +92,15 @@ fn start_tui(
     env: &Env,
     style: Style,
     cwd: &Path,
+    advisor: &RefCell<Vec<Warning>>,
 ) -> Result<()> {
     tui::check_tty(env)?;
     let path = belay_sqlite::resolve_path(&TOOL, db.as_deref(), env)?;
     let mut conn = db::open(&path)?;
-    sweep::sweep_auto(&mut conn, env, cwd, None, project)?;
+    let advisories = sweep::sweep_auto(&mut conn, env, cwd, None, project)?;
+    advisor
+        .borrow_mut()
+        .extend(advisories.into_iter().map(Warning));
     let (tui_scope, project_root) = tui_scope(project, cwd)?;
     tui::run(
         &mut conn,
@@ -144,8 +150,17 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
             Some(c) => c.clone(),
             None => cli.caller_with_role(Role::Human).expect(HUMAN_ROLE),
         };
-        start_tui(db, project.as_deref(), &caller, env, cli.style(), cwd)?;
-        return Ok(Reply::new(RawText::empty()));
+        let advisor: RefCell<Vec<Warning>> = Default::default();
+        let result = start_tui(
+            db,
+            project.as_deref(),
+            &caller,
+            env,
+            cli.style(),
+            cwd,
+            &advisor,
+        );
+        return advised(cli, &advisor, result.map(|()| RawText::empty()));
     }
     if let Some(Command::Web {
         command: Some(WebCommand::Status),
@@ -257,28 +272,14 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
                 let list = ticket::list(&conn, cwd, &list_args, &identity)?;
                 let g = graph::build(&list)?;
                 if a.format == cli::GraphFormat::Mermaid {
-                    return Ok(output::advised(
-                        RawText::line(&graph::render_mermaid(&g)),
-                        &mut ctx.take_advisories(),
-                    ));
+                    return Ok(Reply::new(RawText::line(&graph::render_mermaid(&g))));
                 }
-                Ok(output::advised(
-                    GraphOut {
-                        graph: g,
-                        unicode: !a.ascii && output::use_unicode(env),
-                    },
-                    &mut ctx.take_advisories(),
-                ))
+                Ok(Reply::new(GraphOut {
+                    graph: g,
+                    unicode: !a.ascii && output::use_unicode(env),
+                }))
             })();
-            match result {
-                Ok(reply) => Ok(reply),
-                Err(e) => {
-                    for w in ctx.take_advisories() {
-                        cli.warn(&w);
-                    }
-                    Err(e)
-                }
-            }
+            advised(cli, &ctx.advisor, result)
         }
         Command::Streams(a) => {
             let mut scope = ScopeSel::from(&a.scope);
@@ -303,27 +304,16 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
                 limit: Some(u32::MAX),
                 ..ListRequest::default()
             };
-            let result = (|| -> Result<Reply> {
+            let result = (|| -> Result<StreamsOut> {
                 let list = ticket::list(&conn, cwd, &list_args, &identity)?;
                 let g = graph::build(&list)?;
                 let s = streams::build(&list, &g, a.agents)?;
-                Ok(output::advised(
-                    StreamsOut {
-                        streams: s,
-                        unicode: !a.ascii && output::use_unicode(env),
-                    },
-                    &mut ctx.take_advisories(),
-                ))
+                Ok(StreamsOut {
+                    streams: s,
+                    unicode: !a.ascii && output::use_unicode(env),
+                })
             })();
-            match result {
-                Ok(reply) => Ok(reply),
-                Err(e) => {
-                    for w in ctx.take_advisories() {
-                        cli.warn(&w);
-                    }
-                    Err(e)
-                }
-            }
+            advised(cli, &ctx.advisor, result)
         }
         Command::Next(a) => advised(
             cli,
@@ -508,27 +498,19 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
             } else {
                 decision::QueueRequest::Open
             };
-            match decision::queue(
+            let result = decision::queue(
                 &mut conn,
                 env,
                 &dctx,
                 ScopeSel::from(&a.scope),
                 req,
                 &ctx.advisor,
-            ) {
-                Ok(decision::QueueResult::Decided(q)) => {
-                    Ok(output::advised(q, &mut ctx.take_advisories()))
-                }
-                Ok(decision::QueueResult::Open(q)) => {
-                    Ok(output::advised(q, &mut ctx.take_advisories()))
-                }
-                Err(e) => {
-                    for w in ctx.take_advisories() {
-                        cli.warn(&w);
-                    }
-                    Err(e)
-                }
-            }
+            )
+            .map(|qr| match qr {
+                decision::QueueResult::Decided(q) => Reply::new(q),
+                decision::QueueResult::Open(q) => Reply::new(q),
+            });
+            advised(cli, &ctx.advisor, result)
         }
         Command::Decision(c) => {
             let ctx = decision::Ctx {
@@ -625,5 +607,30 @@ mod tui_scope_tests {
         let (s, root) = tui_scope(None, &a).unwrap();
         assert_eq!(s, belay_git::detect(&a).unwrap());
         assert!(root.is_none());
+    }
+}
+
+#[cfg(test)]
+mod tui_reply_tests {
+    use super::*;
+    use belay_core::{Render, Report};
+
+    /// The TUI reply carries sweep advisories as warnings while rendering as
+    /// empty text, matching how every other swept command behaves.
+    #[test]
+    fn tui_reply_carries_sweep_advisories_as_warnings() {
+        let mut advisories = vec![Warning("sweep skipped APP: reason".into())];
+        let reply = output::advised(RawText::empty(), &mut advisories);
+
+        // Report::warnings carries the advisory line.
+        assert_eq!(reply.warnings().len(), 1);
+        assert_eq!(reply.warnings()[0].0, "sweep skipped APP: reason");
+
+        // Render::text stays empty (the TUI produces no textual output).
+        let style = Style { color: false };
+        assert!(reply.text(&style).is_empty());
+
+        // advisories was drained by output::advised.
+        assert!(advisories.is_empty());
     }
 }
