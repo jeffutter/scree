@@ -9,10 +9,9 @@ dependencies) and `flake.nix` (`github:jeffutter/belay?ref=v0.1.0`). Three name
 the full sha: `Cargo.lock` (eight belay packages, all `#ce81bd97...`),
 `flake.lock` (node `belay`), and the three CI workflows (`ci.yml`, `cd.yml`,
 `audit.yml`), which pin a sha after `@` because that is the only thing that makes
-a reusable-workflow ref immutable. The `belay-pins` check (`flake.nix:98-122`)
-compares `flake.lock`'s rev against every `git+` source in `Cargo.lock` and
-against the `@<rev>` in each workflow; it covers `Cargo.toml` only indirectly,
-through `Cargo.lock`. Every *lock* statement below points here instead of
+a reusable-workflow ref immutable. The `belay-pins` check (`flake.nix`) compares `flake.lock`'s rev against every
+`git+` source in `Cargo.lock`, each belay dep's `tag` or `rev` in `Cargo.toml`,
+and the `@<rev>` in each workflow. Every *lock* statement below points here instead of
 repeating a hash.
 
 Baseline binary (built from scree commit `e7631fa`, "chore: Release scree version
@@ -324,18 +323,20 @@ The tree now has 42 leaf commands and 743 tests.
 Seven places name the pin (see the lock statement at the top): the tag in
 `Cargo.toml` and `flake.nix`, then `Cargo.lock`, `flake.lock`, and the three CI
 workflows. If belay's history is rewritten, the commit behind `v0.1.0` gets a new
-sha. Re-lock all seven:
+sha. Re-lock all seven in this order:
 
-```sh
-cargo update -p belay-core    # and the other belay-* crates it pulls in
-nix flake update belay
-# then update the @<sha> in each of the three workflow files
-```
+1. Update the `tag = "v0.1.0"` in `Cargo.toml` (seven belay lines) and
+   `?ref=v0.1.0` in `flake.nix` if the tag was moved. If the tag still points
+   at the right release, skip this step.
+2. `cargo update -p belay-core` — cargo resolves from the manifest, so
+   Cargo.toml must be correct before this command can succeed. A revision the
+   remote has lost makes it fail with "revspec … not found" until the manifest
+   is edited.
+3. `nix flake update belay`.
+4. Replace the `@<sha>` in each of `.github/workflows/ci.yml`, `cd.yml` and
+   `audit.yml`.
+5. `cargo nextest run && nix flake check`.
 
-If the rewrite moved the tag too, change `tag = "v0.1.0"` in `Cargo.toml` and
-`?ref=v0.1.0` in `flake.nix` before re-locking.
-
-Then run `cargo nextest run` and `nix flake check` again. The `belay-pins` check
-in `nix flake check` compares `flake.lock`'s rev against every `git+` source in
-`Cargo.lock` and against the `@<rev>` in each workflow file; it does not check
-`Cargo.toml` directly (only indirectly through `Cargo.lock`).
+The `belay-pins` check verifies that `Cargo.toml` tags match `flake.lock`'s
+`original.ref`, that every `git+` source in `Cargo.lock` ends with the locked
+rev, and that the three workflows reference it.

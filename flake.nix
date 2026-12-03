@@ -9,9 +9,10 @@
     crane.url = "github:ipetkov/crane";
     # The shared CLI contract; also supplies mkTool and mkServiceModule. Pin the release tag
     # here and in Cargo.toml, never a branch, so `nix flake update belay` cannot drift ahead
-    # of what Cargo resolves. One belay commit everywhere: Cargo.lock, flake.lock and the
-    # three workflows name it as a sha. Checked by `belay-pins` (`nix flake update belay` and
-    # `cargo update -p belay-core` re-lock both; update the workflow refs too).
+    # of what Cargo resolves. Seven places name the pin: the tag in Cargo.toml and flake.nix,
+    # then Cargo.lock, flake.lock, and the three CI workflows. All seven must agree; the
+    # `belay-pins` check verifies Cargo.toml tags, Cargo.lock sources, and workflow refs
+    # against flake.lock. See docs/belay-findings.md "Re-lock" for the procedure.
     belay = {
       url = "github:jeffutter/belay?ref=v0.1.0";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -98,7 +99,11 @@
         # A mismatch produces a failing derivation so other checks still evaluate.
         belay-pins =
           let
-            lockedRev = (builtins.fromJSON (builtins.readFile ./flake.lock)).nodes.belay.locked.rev;
+            lockData = builtins.fromJSON (builtins.readFile ./flake.lock);
+            lockedRev = lockData.nodes.belay.locked.rev;
+            lockedRef = lockData.nodes.belay.original.ref or null;
+            belayUrl = "https://github.com/jeffutter/belay";
+            # --- Cargo.lock arm: every git+ source must end with lockedRev ---
             cargoLock = builtins.fromTOML (builtins.readFile ./Cargo.lock);
             gitPackages = builtins.filter
               (p: builtins.hasAttr "source" p && lib.strings.hasPrefix "git+" p.source)
@@ -106,14 +111,33 @@
             cargoMismatches = builtins.filter
               (p: lib.last (lib.splitString "#" p.source) != lockedRev)
               gitPackages;
+            # --- Cargo.toml arm: each belay dep must pin rev or tag consistently ---
+            cargoToml = builtins.fromTOML (builtins.readFile ./Cargo.toml);
+            depSections = [ "dependencies" "dev-dependencies" "build-dependencies" ];
+            tomlEntries = lib.flatten (map
+              (section: lib.mapAttrsToList
+                (name: spec: { inherit name spec; })
+                (cargoToml.${section} or { }))
+              depSections);
+            cargoTomlMismatches = builtins.filter
+              (e:
+                builtins.isAttrs e.spec
+                && (e.spec.git or "") == belayUrl
+                && !(
+                  (e.spec ? rev && lib.strings.hasPrefix e.spec.rev lockedRev)
+                  || (lockedRef != null && e.spec ? tag && e.spec.tag == lockedRef)
+                ))
+              tomlEntries;
+            # --- Workflow arm: each file must contain @<lockedRev> ---
             workflows = [ "ci.yml" "cd.yml" "audit.yml" ];
             workflowMismatches = builtins.filter
               (f: !(lib.strings.hasInfix "@${lockedRev}" (builtins.readFile ./.github/workflows/${f})))
               workflows;
-            ok = cargoMismatches == [ ] && workflowMismatches == [ ];
+            ok = cargoMismatches == [ ] && cargoTomlMismatches == [ ] && workflowMismatches == [ ];
             failMsg = lib.concatStringsSep "\n" (
-              [ "belay pin mismatch (locked rev: ${lockedRev})" ]
+              [ "belay pin mismatch (locked rev: ${lockedRev}, locked ref: ${lockedRef})" ]
               ++ map (p: "  Cargo.lock: ${p.name} source does not end with #${lockedRev}") cargoMismatches
+              ++ map (e: "  Cargo.toml: ${e.name} pins neither rev prefixing ${lockedRev} nor tag matching ${lockedRef}") cargoTomlMismatches
               ++ map (f: "  .github/workflows/${f} does not reference @${lockedRev}") workflowMismatches
             );
           in
