@@ -13,7 +13,7 @@ jobs:
   # `nix flake check` runs the crane checks in flake.nix: build, clippy, fmt and
   # nextest.
   ci:
-    uses: jeffutter/belay/.github/workflows/rust-ci.yml@ecaa7f7e1b9dbaa1f51eb75438d615bd4ea20454
+    uses: jeffutter/belay/.github/workflows/rust-ci.yml@471d7ce5dbeeace5c14df3684a5aaef2d994a7af
     with:
       cachix-name: jeffutter
     secrets:

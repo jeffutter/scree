@@ -34,8 +34,8 @@ later tickets: `/tmp/claude-1000/-home-jeffutter-src-scree/4a86d505-a1d1-4156-ba
 
 - Happened: it prints lines, but only because belay crates are listed as
   dependents of duplicated third-party crates (`signal-hook` 0.3.18 and 0.4.6,
-  `syn` 2 and 3). Every belay crate resolves to one revision (`ecaa7f7e`);
-  `cargo tree -d | grep '^belay'` is empty.
+  `syn` 2 and 3). Every belay crate resolves to one revision (the one Cargo.lock
+  names); `cargo tree -d | grep '^belay'` is empty.
 - `cargo tree -i rusqlite` shows one version, 0.43.0, shared with
   `belay-sqlite`.
 
@@ -154,7 +154,7 @@ later tickets: `/tmp/claude-1000/-home-jeffutter-src-scree/4a86d505-a1d1-4156-ba
 - New: an assertion that the host is macOS or Linux. Same: unit text, `SCREE_DB`, `PATH` (git first, `path = pkgs: [ pkgs.git ]`), `Restart=always`, `RestartSec=5` (`restartSec = "5"`), log file names. The rendered Linux unit has one `ExecStart` line (read from `checks.x86_64-linux.home-module`).
 - `homeManagerModules.default` is now `import ./nix/home-module.nix { inherit self belay; }` because the module needs belay's `lib`.
 - `mkTool` `src` must be a fileset; scree lists `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `src`, `tests`, `skill` and `docs` (`src/web/assets.rs` includes `docs/design-system/tokens.css`).
-- Flake inputs: `belay` follows scree's `nixpkgs`, `flake-utils`, `rust-overlay`, `crane` and `home-manager`. It is locked in `flake.lock` at ecaa7f7e. After a belay history rewrite, re-lock with `nix flake update belay` and `cargo update -p belay-core`.
+- Flake inputs: `belay` follows scree's `nixpkgs`, `flake-utils`, `rust-overlay`, `crane` and `home-manager`. It is locked in `flake.lock` at the revision Cargo.lock names. After a belay history rewrite, re-lock with `nix flake update belay` and `cargo update -p belay-core`.
 - Fixed in scree, not belay: the web request log lost the cause of a 500 (`storage: database error` with no "not a database") because `Error::Db` has fixed text. `src/web/error.rs` now logs `belay_core::ErrorBody::new(&err).message`, the text plus the cause chain; `tests/web_live.rs unreadable_database_is_a_generic_500_and_the_detail_is_logged` passes again.
 - Untracked files are invisible to a flake build, so `git add -N` was run on the new files (`clippy.toml`, `src/lifecycle.rs`, `src/notes.rs`, `tests/specs.rs`, `docs/belay-findings.md`) for `nix flake check`. Nothing was committed.
 
@@ -220,11 +220,16 @@ Consumers checked, report only: `herdr/scree/mods/scree/main.js` parses the last
 
 ## Re-lock after a belay history rewrite
 
-belay is locked at `ecaa7f7e` in `flake.lock` and `Cargo.lock`. If its history is rewritten, that revision disappears. Re-lock both:
+belay is locked in `flake.lock` and `Cargo.lock`, and referenced by commit SHA in
+`.github/workflows/ci.yml`, `.github/workflows/cd.yml`, and
+`.github/workflows/audit.yml`. If its history is rewritten, that revision
+disappears. Re-lock all four places:
 
 ```sh
 cargo update -p belay-core    # and the other belay-* crates it pulls in
 nix flake update belay
+# then update the @<sha> in each of the three workflow files
 ```
 
-Then run `cargo nextest run` and `nix flake check` again.
+Then run `cargo nextest run` and `nix flake check` again. The `belay-pins` check
+in `nix flake check` now catches a missed one.

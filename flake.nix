@@ -7,9 +7,10 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     crane.url = "github:ipetkov/crane";
-    # The shared CLI contract; also supplies mkTool and mkServiceModule. Keep this at
-    # the revision Cargo.lock names (`nix flake update belay` and `cargo update -p
-    # belay-core` re-lock both).
+    # The shared CLI contract; also supplies mkTool and mkServiceModule. One belay commit
+    # everywhere: Cargo.lock, flake.lock and the three workflows. Checked by `belay-pins`
+    # (`nix flake update belay` and `cargo update -p belay-core` re-lock both; update the
+    # workflow refs too).
     belay = {
       url = "github:jeffutter/belay";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -87,9 +88,38 @@
           extraChecks = {
             inherit herdr-mod;
             home-module = home-module-check;
+            inherit belay-pins;
           };
         };
         scree = tool.package;
+
+        # Assert that every place naming a belay revision agrees with flake.lock.
+        # A mismatch produces a failing derivation so other checks still evaluate.
+        belay-pins =
+          let
+            lockedRev = (builtins.fromJSON (builtins.readFile ./flake.lock)).nodes.belay.locked.rev;
+            cargoLock = builtins.fromTOML (builtins.readFile ./Cargo.lock);
+            gitPackages = builtins.filter
+              (p: builtins.hasAttr "source" p && lib.strings.hasPrefix "git+" p.source)
+              cargoLock.package;
+            cargoMismatches = builtins.filter
+              (p: lib.last (lib.splitString "#" p.source) != lockedRev)
+              gitPackages;
+            workflows = [ "ci.yml" "cd.yml" "audit.yml" ];
+            workflowMismatches = builtins.filter
+              (f: !(lib.strings.hasInfix "@${lockedRev}" (builtins.readFile ./.github/workflows/${f})))
+              workflows;
+            ok = cargoMismatches == [ ] && workflowMismatches == [ ];
+            failMsg = lib.concatStringsSep "\n" (
+              [ "belay pin mismatch (locked rev: ${lockedRev})" ]
+              ++ map (p: "  Cargo.lock: ${p.name} source does not end with #${lockedRev}") cargoMismatches
+              ++ map (f: "  .github/workflows/${f} does not reference @${lockedRev}") workflowMismatches
+            );
+          in
+          if ok then
+            pkgs.runCommand "belay-pins-ok" { } "echo 'all belay pins match' > $out"
+          else
+            pkgs.runCommand "belay-pins-fail" { inherit failMsg; } "echo \"$failMsg\" >&2 && exit 1";
 
         # The Herdr mod (herdr/scree/mods/scree), laid out as a Herdr home's mods/ folder so
         # another flake can link $out/mods/scree into ~/.config/herdr-app/mods/. The mod's
