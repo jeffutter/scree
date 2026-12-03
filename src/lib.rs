@@ -179,7 +179,9 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
         return Ok(Reply::new(status));
     }
     if let Some(Command::Doctor) = command {
-        // Diagnostic only: never opens, creates or migrates the database.
+        // Diagnostic only: opens the database read-only, never creates it,
+        // never migrates it. When no live WAL needs joining, reads the schema
+        // version from the file header without opening through SQLite.
         let path = belay_sqlite::resolve_path(&TOOL, db.as_deref(), env)?;
         let caller = cli.caller().expect(HUMAN_ROLE);
         let (format, format_reason) = cli.format();
@@ -193,7 +195,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
                 format,
                 reason: format_reason,
             }),
-            database: Some(db::DATABASE.report(&path)),
+            database: Some(db::read_only_report(&path)),
             scope: Some(scope),
             server: Some(belay_discovery::report::<web::control::Status>(
                 &path,

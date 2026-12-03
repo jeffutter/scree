@@ -275,6 +275,14 @@ The tree now has 42 leaf commands and 743 tests.
 - Happened: `scree doctor` now answers role, format, database, scope and server through it (`src/lib.rs:166-188`), with `DATABASE.report` never opening the file. Two follow-ups found since: SCR-104 (doctor leaves `-wal` and `-shm` beside a database its docs say it never opens) and SCR-106 (`database.problem` text comes from belay's sentence, so a reword breaks scree's CI).
 - Resolved (SCR-93).
 
+## Read-only open creates -wal and -shm siblings (SCR-104)
+
+- Tried: `belay_sqlite::Database::report(path)` which calls `connect_read_only` internally.
+- Expected: reading a WAL-mode database's schema version without creating any files.
+- Happened: SQLite creates `-wal` and `-shm` beside the database when opening a WAL-mode file read-only. belay documents this: "SQLite may still create the `-wal` and `-shm` files beside it" (`belay-sqlite/src/lib.rs:163-166` at rev 471d7ce).
+- Suggested fix: none in belay; the behavior is inherent to SQLite's WAL implementation. A tool that must avoid side-effects should read `user_version` from the file header (offset 60, 4 bytes big-endian) when no live WAL needs joining.
+- Resolved (SCR-104): scree's `db::read_only_report` reads the header directly when `<path>-wal` is absent or zero-byte, and falls back to `DATABASE.report` only when a non-empty WAL exists (the siblings are already there).
+
 ## Candidates confirmed or dropped
 
 - Global `--project` / `SCREE_PROJECT` not in `global_args!`: confirmed, no change needed (first entry).

@@ -4,6 +4,17 @@ mod common;
 
 use common::Env;
 
+/// Sorted directory listing (file names only) for comparing before/after.
+fn sorted_dir(path: &std::path::Path) -> Vec<String> {
+    let mut entries: Vec<String> = std::fs::read_dir(path)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    entries.sort();
+    entries
+}
+
 /// Criterion 1: JSON has all five keys; text is five lines in part order.
 #[test]
 fn json_has_all_five_parts() {
@@ -35,18 +46,98 @@ fn missing_database_is_not_created() {
     let code = e.run(&["doctor"]).status.code().unwrap();
     assert_eq!(code, 0);
     assert!(!e.db().exists(), "doctor must not create the database");
+    // No -wal/-shm siblings either.
+    assert!(
+        !e.path().join("scree.db-wal").exists(),
+        "doctor must not create a -wal sibling"
+    );
+    assert!(
+        !e.path().join("scree.db-shm").exists(),
+        "doctor must not create a -shm sibling"
+    );
 }
 
+/// SCR-104 criterion 1: after doctor runs against a database with no live WAL,
+/// the directory lists exactly the entries it had before.
 #[test]
 fn user_version_unchanged_after_doctor() {
     let e = Env::new();
-    // Create a real database via add.
     e.ok(&["add", "x"]);
-    let before = common::dump(&e.db());
+    let before_dump = common::dump(&e.db());
+    let before_listing = sorted_dir(e.path());
     let code = e.run(&["doctor"]).status.code().unwrap();
     assert_eq!(code, 0);
-    let after = common::dump(&e.db());
-    assert_eq!(before, after, "doctor wrote to the database");
+    let after_dump = common::dump(&e.db());
+    assert_eq!(before_dump, after_dump, "doctor wrote to the database");
+    let after_listing = sorted_dir(e.path());
+    assert_eq!(
+        before_listing, after_listing,
+        "doctor created or removed files beside the database"
+    );
+}
+
+/// SCR-104 criterion 1 (explicit): no -wal or -shm left behind.
+#[test]
+fn doctor_leaves_no_wal_or_shm_siblings() {
+    let e = Env::new();
+    e.ok(&["add", "x"]);
+    // Ensure any leftover WAL from the add command is gone (last writer checkpoints).
+    let conn = rusqlite::Connection::open(e.db()).unwrap();
+    conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+        .unwrap();
+    drop(conn);
+    // Remove the -wal if checkpoint left a zero-byte file.
+    let wal = e.path().join("scree.db-wal");
+    let shm = e.path().join("scree.db-shm");
+    let _ = std::fs::remove_file(&wal);
+    let _ = std::fs::remove_file(&shm);
+
+    let before = sorted_dir(e.path());
+    e.ok(&["doctor"]);
+    let after = sorted_dir(e.path());
+    assert_eq!(
+        before,
+        after,
+        "doctor created files beside the database: {:?}",
+        after
+            .iter()
+            .filter(|f| !before.contains(f))
+            .collect::<Vec<_>>()
+    );
+}
+
+/// SCR-104 criterion 2: doctor reports the correct schema_version when a
+/// non-empty -wal exists (live server holding a committed change).
+#[test]
+fn doctor_reports_version_with_live_wal() {
+    let e = Env::new();
+    e.ok(&["add", "x"]);
+    // Start web server: it opens the database in WAL mode and keeps it open.
+    let mut web = e.spawn_web(&[], &[]);
+    // Do a write through the server so the WAL is definitely non-empty.
+    let body = r#"title=y&description=&for=agent&criteria=""#;
+    let _ = web.request_body(
+        "POST",
+        "/ticket/new",
+        &[("Content-Type", "application/x-www-form-urlencoded")],
+        body,
+    );
+
+    // Now run doctor; the -wal is non-empty, so it falls back to DATABASE.report.
+    let v = e.ok(&["doctor"]);
+    assert_eq!(v["database"]["schema_version"], 8);
+    assert!(v["database"]["problem"].is_null());
+
+    // Verify the main database file was not modified by doctor.
+    let main_bytes_before = std::fs::read(e.db()).unwrap();
+    let _ = e.ok(&["doctor"]);
+    let main_bytes_after = std::fs::read(e.db()).unwrap();
+    assert_eq!(
+        main_bytes_before, main_bytes_after,
+        "doctor modified the database file"
+    );
+
+    web.interrupt(std::time::Duration::from_secs(5));
 }
 
 /// Criterion 3: a missing, behind or newer-than-supported database is reported

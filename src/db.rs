@@ -1,5 +1,8 @@
+use std::fs;
+use std::io::Read;
 use std::path::Path;
 
+use belay_core::DatabaseReport;
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, Transaction};
 use uuid::{NoContext, Timestamp, Uuid};
@@ -51,6 +54,82 @@ fn register_uuid_v7(conn: &Connection) -> rusqlite::Result<()> {
 /// Run `f` inside `BEGIN IMMEDIATE`; commit on Ok, roll back on Err.
 pub fn write<T>(conn: &mut Connection, f: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
     belay_sqlite::write(conn, f)
+}
+
+/// Report the database's schema state without creating `-wal` or `-shm`
+/// siblings. When no live WAL needs joining (the file is absent, or its `-wal`
+/// sibling does not exist or is zero bytes), read `user_version` directly from
+/// the main database file header at offset 60 (4 bytes big-endian, per
+/// <https://www.sqlite.org/fileformat2.html> section 1.2). When a non-empty
+/// `-wal` exists, fall back to `DATABASE.report`: joining a live WAL requires
+/// SQL, and the siblings are already there.
+pub(crate) fn read_only_report(path: &Path) -> DatabaseReport {
+    let supported = MIGRATIONS.len() as u32;
+    let path_str = path.to_string_lossy().into_owned();
+
+    if !matches!(path.try_exists(), Ok(true)) {
+        return DatabaseReport {
+            path: path_str,
+            schema_version: None,
+            supported,
+            problem: Some("missing".to_owned()),
+        };
+    }
+
+    // Check whether a non-empty WAL exists alongside the database.
+    let wal_path = wal_path_for(path);
+    let has_live_wal = match fs::metadata(&wal_path) {
+        Ok(m) => m.len() > 0,
+        Err(_) => false,
+    };
+
+    if has_live_wal {
+        // A live WAL means we need SQL to join it; the siblings already exist.
+        return DATABASE.report(path);
+    }
+
+    // Read user_version from the file header without opening through SQLite.
+    match read_user_version_from_header(path) {
+        Some(version) => {
+            let problem = if version > supported {
+                Some("newer than supported".to_owned())
+            } else if version < supported {
+                Some("behind".to_owned())
+            } else {
+                None
+            };
+            DatabaseReport {
+                path: path_str,
+                schema_version: Some(version),
+                supported,
+                problem,
+            }
+        }
+        None => {
+            // Cannot parse the header: fall back to belay's report which will
+            // open the file (and may create siblings, but only when we truly
+            // cannot avoid reading through SQL).
+            DATABASE.report(path)
+        }
+    }
+}
+
+/// The `<path>-wal` sibling of a database file.
+fn wal_path_for(path: &Path) -> std::path::PathBuf {
+    let mut s = path.as_os_str().to_os_string();
+    s.push("-wal");
+    std::path::PathBuf::from(s)
+}
+
+/// Read `user_version` from the SQLite file header (offset 60, 4 bytes
+/// big-endian). Returns `None` if the file cannot be opened or is too small.
+fn read_user_version_from_header(path: &Path) -> Option<u32> {
+    use std::io::Seek;
+    let mut file = fs::File::open(path).ok()?;
+    file.seek(std::io::SeekFrom::Start(60)).ok()?;
+    let mut buf = [0u8; 4];
+    file.read_exact(&mut buf).ok()?;
+    Some(u32::from_be_bytes(buf))
 }
 
 #[cfg(test)]
