@@ -7,7 +7,7 @@ use crate::cli::Status;
 use crate::error::{Error, Result};
 use crate::graph::{self, Graph};
 use crate::model::{
-    DecidedResult, DecisionDetail, DecisionsResult, ListResult, NextResult, TicketDetail,
+    DecidedResult, DecisionDetail, DecisionsResult, ListResult, NextResult, Stats, TicketDetail,
 };
 use crate::streams::{self, Streams};
 use crate::{import, sweep};
@@ -34,7 +34,10 @@ render!(DecisionsResult, |q, _s| render_text_decisions(q));
 render!(DecidedResult, |q, _s| render_text_decided(q));
 
 render!(NextResult, |r, s| {
-    let mut text = render_text_list(&r.list, s.color);
+    let list = ListResult {
+        tickets: r.tickets.iter().map(|t| t.ticket.clone()).collect(),
+    };
+    let mut text = render_text_list(&list, s.color);
     let mut note = |n: String| {
         if !text.is_empty() {
             text.push('\n');
@@ -53,6 +56,18 @@ render!(NextResult, |r, s| {
         note(format!("{n} ticket(s) waiting on blockers"));
     }
     text
+});
+
+render!(Stats, |r, _s| {
+    let active = if r.active.is_empty() {
+        "-".to_string()
+    } else {
+        r.active.join(" ")
+    };
+    format!(
+        "ready {}  draft {}  done {}  abandoned {}\nactive {active}\nhuman_pending {}  blocked_pending {}",
+        r.ready, r.draft, r.done, r.abandoned, r.human_pending, r.blocked_pending
+    )
 });
 
 /// The result for a command that prints its JSON whatever the terminal: the

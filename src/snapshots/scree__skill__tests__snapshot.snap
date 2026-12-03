@@ -126,7 +126,8 @@ Human-only commands (`tui`, `web`, `graph`, `streams`, `export`, `import`) are n
 - `scree add <TITLE>`: create a work ticket. `--parent <ID>` (a top-level ticket), `--description`, `--plan`, `--criterion` (repeatable; checks finished work: a question goes in `decision add`, not in a ticket or criterion), `--for agent|human` (default agent), `--status draft|ready` (default draft), `--blocked-by <ID>` (repeatable), `--key <KEY>` (a new Project's first ticket).
 - `scree show <ID>`: one ticket in full.
 - `scree list`: `--status` (repeatable; default draft, ready, active), `--for`, `--mine`, `--limit` (default 50), `--done-since <WHEN>` (applied before `--limit`), `--parent <ID>`, `--blocked`, `--available` (ready, unblocked, first among siblings), `--stale`, `--older-than <WHEN>` (with `--stale`, default 4h), `--archived`, scope flags.
-- `scree next`: the first Available ticket. `--for`, `--limit` (default 1), scope flags.
+- `scree next`: the first Available ticket, each with `has_plan` and `criteria_count`. `--for`, `--limit` (default 1), scope flags.
+- `scree stats`: uncapped counts (`ready`, `draft`, `done`, `abandoned`), `active` ids, and `human_pending` and `blocked_pending` as `next` means them. `--archived`, scope flags.
 - `scree start [ID]`: claim a ready ticket. `--next` instead of an id, `--for` (with `--next`), `--reclaim` (stale claims only), `--older-than <WHEN>` (with `--reclaim`, default 4h).
 - `scree edit <ID>`: `--title`, `--description`, `--plan`, `--append` (add to the description or plan), `--for` (an agent may only set human; releases the claim), `--parent <ID>` (new id, takes the parent's Worktree), `--no-parent` (new id, same Worktree).
 - `scree ready <ID>`: draft to ready.

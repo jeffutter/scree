@@ -230,7 +230,10 @@ mod tests {
 
     #[test]
     fn resolve_checks_the_overview() {
-        let conn = crate::db::open(std::path::Path::new(":memory:")).unwrap();
+        // A file in a temp dir: the migration lock goes beside the database,
+        // so a ":memory:" path would leave `:memory:.migrate.lock` in the cwd.
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("t.db")).unwrap();
         assert!(resolve(&conn, ScopeFilter::All).is_ok());
         assert!(resolve(&conn, p("LOCAL")).is_ok());
         assert!(matches!(resolve(&conn, p("NOPE")), Err(Error::NotFound(_))));

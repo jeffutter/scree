@@ -312,6 +312,11 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
             &ctx.advisor,
             lifecycle::next(&mut conn, &ctx, a.into()),
         ),
+        Command::Stats(a) => advised(
+            cli,
+            &ctx.advisor,
+            lifecycle::stats(&mut conn, &ctx, a.into()),
+        ),
         Command::Show { id } => Ok(Reply::new(lifecycle::show(&conn, &id)?)),
         Command::Export(a) => {
             let (format, reason) = cli.format();

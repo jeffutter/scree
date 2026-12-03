@@ -100,6 +100,7 @@ fn specs_are_pinned_to_their_classification() {
         "move",
         "next",
         "start",
+        "stats",
     ];
     let writes = [
         "abandon",

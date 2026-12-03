@@ -318,40 +318,74 @@ impl From<RawDetail> for TicketDetail {
     }
 }
 
-// Flattening would write the summary keys first, then the detail keys; the
-// wire shape interleaves them alphabetically, so merge through a sorted map.
+/// Writes `ticket`'s keys and `extra` as one map in alphabetical order. A
+/// `#[serde(flatten)]` would write the summary keys first and the extra keys
+/// after them; the wire shape interleaves them alphabetically. An `extra` key
+/// that the summary also has replaces the summary's value.
+fn serialize_ticket_with<S: Serializer>(
+    s: S,
+    ticket: &Ticket,
+    extra: Vec<(&str, serde_json::Result<serde_json::Value>)>,
+) -> Result<S::Ok, S::Error> {
+    let serde_json::Value::Object(base) =
+        serde_json::to_value(ticket).map_err(serde::ser::Error::custom)?
+    else {
+        return Err(serde::ser::Error::custom("ticket is not an object"));
+    };
+    let mut all: BTreeMap<String, serde_json::Value> = base.into_iter().collect();
+    for (key, value) in extra {
+        all.insert(key.into(), value.map_err(serde::ser::Error::custom)?);
+    }
+    let mut m = s.serialize_map(Some(all.len()))?;
+    for (k, v) in &all {
+        m.serialize_entry(k, v)?;
+    }
+    m.end()
+}
+
 impl Serialize for TicketDetail {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        let to_value =
-            |v: serde_json::Result<serde_json::Value>| v.map_err(serde::ser::Error::custom);
-        let serde_json::Value::Object(base) = to_value(serde_json::to_value(&self.ticket))? else {
-            return Err(serde::ser::Error::custom("ticket is not an object"));
-        };
-        let mut all: BTreeMap<String, serde_json::Value> = base.into_iter().collect();
-        all.insert(
-            "comments".into(),
-            to_value(serde_json::to_value(&self.comments))?,
-        );
-        all.insert(
-            "commits".into(),
-            to_value(serde_json::to_value(&self.commits))?,
-        );
-        all.insert(
-            "criteria".into(),
-            to_value(serde_json::to_value(&self.criteria))?,
-        );
-        all.insert(
-            "decisions".into(),
-            to_value(serde_json::to_value(&self.decisions))?,
-        );
-        all.insert("description".into(), self.description.clone().into());
-        all.insert("handoff".into(), self.handoff.clone().into());
-        all.insert("plan".into(), self.plan.clone().into());
-        let mut m = s.serialize_map(Some(all.len()))?;
-        for (k, v) in &all {
-            m.serialize_entry(k, v)?;
-        }
-        m.end()
+        use serde_json::to_value;
+        serialize_ticket_with(
+            s,
+            &self.ticket,
+            vec![
+                ("comments", to_value(&self.comments)),
+                ("commits", to_value(&self.commits)),
+                ("criteria", to_value(&self.criteria)),
+                ("decisions", to_value(&self.decisions)),
+                ("description", to_value(&self.description)),
+                ("handoff", to_value(&self.handoff)),
+                ("plan", to_value(&self.plan)),
+            ],
+        )
+    }
+}
+
+/// One ticket of `next`: the list shape plus what a caller deciding whether
+/// to plan or execute it needs without a `show`. `criteria_count` equals
+/// `criteria.total`; it is its own key because loop scripts read it by name.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct NextTicket {
+    #[serde(flatten)]
+    pub ticket: Ticket,
+    /// The plan is non-empty after trimming white space.
+    pub has_plan: bool,
+    /// Every criterion, checked or not.
+    pub criteria_count: i64,
+}
+
+impl Serialize for NextTicket {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde_json::to_value;
+        serialize_ticket_with(
+            s,
+            &self.ticket,
+            vec![
+                ("criteria_count", to_value(self.criteria_count)),
+                ("has_plan", to_value(self.has_plan)),
+            ],
+        )
     }
 }
 
@@ -366,10 +400,27 @@ pub struct ListResult {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, belay_core::Report)]
 #[report(done)]
 pub struct NextResult {
-    #[serde(flatten)]
-    pub list: ListResult,
+    // Written first, as the list shape it extends; the golden pins this order.
+    pub tickets: Vec<NextTicket>,
     pub human_pending: i64,
     /// Present only when `tickets` is empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocked_pending: Option<i64>,
+}
+
+/// `scree stats`: how many tickets of the scope are in each status, which are
+/// claimed, and what `next` would hold back. Uncapped: every ticket counts.
+/// `human_pending` and `blocked_pending` mean what they mean in [`NextResult`],
+/// except that `blocked_pending` is always given.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, belay_core::Report)]
+#[report(done)]
+pub struct Stats {
+    pub abandoned: i64,
+    /// Ids of the active (claimed) tickets, in list order.
+    pub active: Vec<String>,
+    pub blocked_pending: i64,
+    pub done: i64,
+    pub draft: i64,
+    pub human_pending: i64,
+    pub ready: i64,
 }

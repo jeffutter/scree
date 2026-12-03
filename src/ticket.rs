@@ -10,7 +10,7 @@ use crate::db;
 use crate::error::{Error, Result};
 use crate::model::{
     Blocked, Blocker, BlockingDecision, Claimer, Comment, Commit, CriteriaSummary, Criterion,
-    Decision, ListResult, NextResult, ProjectRef, Subtask, Ticket, TicketDetail,
+    Decision, ListResult, NextResult, NextTicket, ProjectRef, Stats, Subtask, Ticket, TicketDetail,
 };
 use crate::project::{self, Project};
 use crate::scope::{ScopeSel, path_str};
@@ -151,6 +151,12 @@ pub struct ListRequest {
 
 /// What `next` asks for.
 #[derive(Debug, Default)]
+pub struct StatsRequest {
+    pub scope: ScopeSel,
+    /// Count archived tickets too
+    pub archived: bool,
+}
+
 pub struct NextRequest {
     /// Whose tickets to pick from; defaults to the caller's Role
     pub for_who: Option<ForWho>,
@@ -1874,39 +1880,102 @@ fn next_where(
     who: &Caller,
 ) -> Result<NextResult> {
     let for_who = a.for_who.unwrap_or_else(|| role_default(who));
-    let pool = |w: ForWho, blocked: bool| scope.map(|s| pool_conds_where(s, w, blocked));
-    let Some((conds, args)) = pool(for_who, false) else {
+    let Some(scope) = scope else {
         return Ok(NextResult {
-            list: ListResult { tickets: vec![] },
+            tickets: vec![],
             human_pending: 0,
             blocked_pending: Some(0),
         });
     };
+    let (conds, args) = pool_conds_where(scope, for_who, false);
     let tickets = select_ids(conn, &conds, args, a.limit.unwrap_or(1))?
         .into_iter()
-        .map(|id| build_summary(conn, id))
+        .map(|id| {
+            let (ticket, _, plan, _) = load(conn, id)?;
+            Ok(NextTicket {
+                criteria_count: ticket.criteria.total,
+                has_plan: !plan.trim().is_empty(),
+                ticket,
+            })
+        })
         .collect::<Result<Vec<_>>>()?;
-    let human_pending = if for_who == ForWho::Agent
-        && let Some((c, ar)) = pool(ForWho::Human, false)
-    {
-        count(conn, &c, ar)?
-    } else {
-        0
-    };
-    let blocked_pending = if tickets.is_empty()
-        && let Some((c, ar)) = pool(for_who, true)
-    {
-        Some(count(conn, &c, ar)?)
-    } else if tickets.is_empty() {
-        Some(0)
+    let human_pending = human_pending(conn, scope, for_who)?;
+    let blocked_pending = if tickets.is_empty() {
+        Some(blocked_pending(conn, scope, for_who)?)
     } else {
         None
     };
     Ok(NextResult {
-        list: ListResult { tickets },
+        tickets,
         human_pending,
         blocked_pending,
     })
+}
+
+/// Available human tickets that `next` does not show an agent; 0 when
+/// `for_who` is human.
+fn human_pending(conn: &Connection, scope: &Where, for_who: ForWho) -> Result<i64> {
+    if for_who != ForWho::Agent {
+        return Ok(0);
+    }
+    let (conds, args) = pool_conds_where(scope, ForWho::Human, false);
+    count(conn, &conds, args)
+}
+
+/// Tickets for `for_who` that would be Available but for a blocker or an open
+/// Decision.
+fn blocked_pending(conn: &Connection, scope: &Where, for_who: ForWho) -> Result<i64> {
+    let (conds, args) = pool_conds_where(scope, for_who, true);
+    count(conn, &conds, args)
+}
+
+/// `scree stats`: the tickets `list` would read with every status, counted
+/// without a cap, and `next`'s held-back counts for the caller's Role.
+pub fn stats(conn: &Connection, cwd: &Path, a: &StatsRequest, who: &Caller) -> Result<Stats> {
+    let scope = resolve_where(conn, cwd, &a.scope)?;
+    let request = ListRequest {
+        status: Status::ALL.to_vec(),
+        archived: a.archived,
+        ..ListRequest::default()
+    };
+    let (Some(scope), Some((conds, args))) = (
+        scope.as_ref(),
+        list_conds(conn, scope.as_ref(), &request, who)?,
+    ) else {
+        return Ok(Stats::default());
+    };
+    let from = format!(
+        "FROM tickets t JOIN projects p ON p.id = t.project_id WHERE {}",
+        conds.join(" AND ")
+    );
+    let mut stats = Stats::default();
+    let mut by_status = conn.prepare(&format!(
+        "SELECT t.status, count(*) {from} GROUP BY t.status"
+    ))?;
+    let rows = by_status.query_map(params_from_iter(args.clone()), |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+    })?;
+    for row in rows {
+        let (status, n) = row?;
+        match status.as_str() {
+            "ready" => stats.ready = n,
+            "draft" => stats.draft = n,
+            "done" => stats.done = n,
+            "abandoned" => stats.abandoned = n,
+            // Active tickets are listed by id below.
+            _ => {}
+        }
+    }
+    stats.active = conn
+        .prepare(&format!(
+            "SELECT {ID_EXPR} {from} AND t.status = 'active' ORDER BY p.key, t.position, t.number"
+        ))?
+        .query_map(params_from_iter(args), |r| r.get(0))?
+        .collect::<std::result::Result<_, _>>()?;
+    let for_who = role_default(who);
+    stats.human_pending = human_pending(conn, scope, for_who)?;
+    stats.blocked_pending = blocked_pending(conn, scope, for_who)?;
+    Ok(stats)
 }
 
 /// Pick the first Available ticket and claim it in one transaction, so two

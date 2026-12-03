@@ -17,10 +17,10 @@ use rusqlite::Connection;
 
 use crate::cli::{ForWho, NewStatus};
 use crate::error::{Error, Result};
-use crate::model::{ListResult, NextResult, TicketDetail};
+use crate::model::{ListResult, NextResult, Stats, TicketDetail};
 use crate::scope::{self, ScopeSel};
 use crate::sweep;
-use crate::ticket::{self, ListRequest, NextRequest};
+use crate::ticket::{self, ListRequest, NextRequest, StatsRequest};
 use belay_core::{Caller, Env, Warning};
 
 /// What a call acts with. The caller reads the process (identity, environment,
@@ -72,6 +72,13 @@ pub fn next(conn: &mut Connection, ctx: &Ctx, mut q: NextRequest) -> Result<Next
     q.scope.with_project_override(ctx.project, ctx.cwd)?;
     ctx.sweep(conn, Some(&q.scope), false)?;
     ticket::next(conn, ctx.cwd, &q, ctx.identity)
+}
+
+/// `scree stats`: sweeps like `list`, then counts.
+pub fn stats(conn: &mut Connection, ctx: &Ctx, mut q: StatsRequest) -> Result<Stats> {
+    q.scope.with_project_override(ctx.project, ctx.cwd)?;
+    ctx.sweep(conn, Some(&q.scope), false)?;
+    ticket::stats(conn, ctx.cwd, &q, ctx.identity)
 }
 
 pub fn show(conn: &Connection, id: &str) -> Result<TicketDetail> {

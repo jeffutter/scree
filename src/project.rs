@@ -299,7 +299,10 @@ mod tests {
 
     #[test]
     fn list_with_counts_on_empty_database() {
-        let conn = crate::db::open(std::path::Path::new(":memory:")).unwrap();
+        // A file in a temp dir: the migration lock goes beside the database,
+        // so a ":memory:" path would leave `:memory:.migrate.lock` in the cwd.
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("t.db")).unwrap();
         let o = list_with_counts(&conn).unwrap();
         assert!(o.projects.is_empty());
         assert_eq!(o.unscoped_open, 0);

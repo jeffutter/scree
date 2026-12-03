@@ -280,6 +280,15 @@ pub struct NextArgs {
 }
 
 #[derive(Debug, Args)]
+pub struct StatsArgs {
+    #[command(flatten)]
+    pub scope: ScopeArgs,
+    /// Count archived tickets too
+    #[arg(long)]
+    pub archived: bool,
+}
+
+#[derive(Debug, Args)]
 pub struct ExportArgs {
     /// Tickets to write, each with its subtasks; a subtask needs its parent named too
     #[arg(
@@ -639,6 +648,9 @@ pub enum Command {
     /// The first Available ticket for the caller's Role
     #[belay(writes, needs_dir)]
     Next(NextArgs),
+    /// Count tickets by status, list the active ones, and report what `next` holds back; never capped
+    #[belay(writes, needs_dir)]
+    Stats(StatsArgs),
     /// Move a ticket relative to a sibling, or first or last; give exactly one of --before, --after, --first, --last
     #[belay(writes)]
     Reorder(ReorderArgs),
@@ -782,6 +794,15 @@ impl From<ListArgs> for crate::ticket::ListRequest {
             stale: a.stale,
             older_than: a.older_than,
             search: None,
+        }
+    }
+}
+
+impl From<StatsArgs> for crate::ticket::StatsRequest {
+    fn from(a: StatsArgs) -> Self {
+        Self {
+            scope: (&a.scope).into(),
+            archived: a.archived,
         }
     }
 }
