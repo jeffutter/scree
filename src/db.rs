@@ -85,32 +85,57 @@ pub(crate) fn read_only_report(path: &Path) -> DatabaseReport {
 
     if has_live_wal {
         // A live WAL means we need SQL to join it; the siblings already exist.
-        return DATABASE.report(path);
+        let report = DATABASE.report(path);
+        return derive_report_problem(report, path, supported);
     }
 
     // Read user_version from the file header without opening through SQLite.
     match read_user_version_from_header(path) {
-        Some(version) => {
-            let problem = if version > supported {
-                Some("newer than supported".to_owned())
-            } else if version < supported {
-                Some("behind".to_owned())
-            } else {
-                None
-            };
-            DatabaseReport {
-                path: path_str,
-                schema_version: Some(version),
-                supported,
-                problem,
-            }
-        }
+        Some(version) => DatabaseReport {
+            path: path_str,
+            schema_version: Some(version),
+            supported,
+            problem: database_problem(version, supported),
+        },
         None => {
             // Cannot parse the header: fall back to belay's report which will
             // open the file (and may create siblings, but only when we truly
             // cannot avoid reading through SQL).
-            DATABASE.report(path)
+            let report = DATABASE.report(path);
+            derive_report_problem(report, path, supported)
         }
+    }
+}
+
+/// Replace belay's `problem` string with scree's own vocabulary derived from
+/// `schema_version` vs `supported`. When the file exists but cannot be read or
+/// parsed, belay returns `schema_version: None` with an error-message `problem`;
+/// that is a cause chain rather than a state word, so we pass it through
+/// unchanged.
+fn derive_report_problem(report: DatabaseReport, path: &Path, supported: u32) -> DatabaseReport {
+    let problem = match report.schema_version {
+        Some(version) => database_problem(version, supported),
+        None => {
+            if matches!(path.try_exists(), Ok(false)) {
+                Some("missing".to_owned())
+            } else {
+                // Genuine read/parse failure: keep belay's error message.
+                report.problem.clone()
+            }
+        }
+    };
+    DatabaseReport { problem, ..report }
+}
+
+/// Derive the problem state from schema version vs supported version.
+/// These strings are scree's contract, not belay's.
+pub(crate) fn database_problem(version: u32, supported: u32) -> Option<String> {
+    if version > supported {
+        Some("newer than supported".to_owned())
+    } else if version < supported {
+        Some("behind".to_owned())
+    } else {
+        None
     }
 }
 
@@ -370,5 +395,21 @@ mod tests {
             .unwrap();
         assert_eq!(version, 7);
         assert!(conn.prepare("SELECT uuid FROM tickets").is_err());
+    }
+
+    /// The problem strings are scree's contract, not belay's.
+    #[test]
+    fn database_problem_derives_scree_vocabulary() {
+        // Equal versions: no problem.
+        assert_eq!(database_problem(8, 8), None);
+        // Schema behind supported.
+        assert_eq!(database_problem(7, 8).as_deref(), Some("behind"));
+        // Schema newer than supported.
+        assert_eq!(
+            database_problem(9, 8).as_deref(),
+            Some("newer than supported")
+        );
+        // Edge: version 0 vs supported 1.
+        assert_eq!(database_problem(0, 1).as_deref(), Some("behind"));
     }
 }
