@@ -1,0 +1,3 @@
+- `blocked_pending: N`: work waits on blockers (maybe in another Worktree) or open Decisions. Run `scree show` on the blocked ticket and report the blocker, without working on it. A ticket waiting on a Decision lists it under `blocking_decisions` and becomes Available once a human answers.
+- A blocker shown as `abandoned` never unblocks the ticket. Tell the user. A human removes the edge with `dep rm`.
+- `human_pending: N`: tickets assigned to a human. Report the count at the end of the session.

@@ -1,0 +1,37 @@
+- Text values (title, description, plan, criterion, handoff, evidence, reason, comment body, question, option, answer, rationale) accept `-` to read stdin. Each one but the title also has a `--<field>-file <PATH>` form.
+- `<WHEN>` is `Nd`, `Nh`, `Nm` or an RFC 3339 timestamp.
+- Scope flags: `--all-worktrees`, `--all-projects` or `--project-root <ROOT>`.
+
+Human-only commands (`tui`, `web`, `graph`, `streams`, `export`, `import`) are not listed; see `scree <command> --help`.
+
+- `scree add <TITLE>`: create a work ticket. `--parent <ID>` (a top-level ticket), `--description`, `--plan`, `--criterion` (repeatable; checks finished work: a question goes in `decision add`, not in a ticket or criterion), `--for agent|human` (default agent), `--status draft|ready` (default draft), `--blocked-by <ID>` (repeatable), `--key <KEY>` (a new Project's first ticket).
+- `scree show <ID>`: one ticket in full.
+- `scree list`: `--status` (repeatable; default draft, ready, active), `--for`, `--mine`, `--limit` (default 50), `--done-since <WHEN>` (applied before `--limit`), `--parent <ID>`, `--blocked`, `--available` (ready, unblocked, first among siblings), `--stale`, `--older-than <WHEN>` (with `--stale`, default 4h), `--archived`, scope flags.
+- `scree next`: the first Available ticket. `--for`, `--limit` (default 1), scope flags.
+- `scree start [ID]`: claim a ready ticket. `--next` instead of an id, `--for` (with `--next`), `--reclaim` (stale claims only), `--older-than <WHEN>` (with `--reclaim`, default 4h).
+- `scree edit <ID>`: `--title`, `--description`, `--plan`, `--append` (add to the description or plan), `--for` (an agent may only set human; releases the claim), `--parent <ID>` (new id, takes the parent's Worktree), `--no-parent` (new id, same Worktree).
+- `scree ready <ID>`: draft to ready.
+- `scree draft <ID>`: ready to draft.
+- `scree reorder <ID>`: one of `--before <ID>`, `--after <ID>`, `--first`, `--last` among siblings.
+- `scree move <ID>`: move a top-level ticket and its subtasks; one of `--worktree <PATH>`, `--root`.
+- `scree release <ID>`: active to ready, clears the claim. `--handoff` (replaces the earlier note).
+- `scree done <ID>`: refused while a criterion is unchecked. `--commit <SHA>` (repeatable), `--force`.
+- `scree link <ID> <SHA>...`: link commits later.
+- `scree abandon <ID> <REASON>`: the reason is stored as a comment.
+- `scree reopen <ID>`: done or abandoned to ready.
+- `scree criteria add <ID> <CRITERION>`: numbers are never reused.
+- `scree criteria rm <TARGET>`: by reference, such as `SCR-12#2`.
+- `scree check <TARGET>`: `--evidence`.
+- `scree uncheck <TARGET>`: clears the check and its evidence.
+- `scree dep add <ID> <BLOCKER>`: refuses a cycle or a cross-Project edge.
+- `scree dep rm <ID> <BLOCKER>`: a missing edge is not an error.
+- `scree comment add <ID> <BODY>`.
+- `scree comment rm <ID> <COMMENT_ID>`.
+- `scree comment edit <ID> <COMMENT_ID> <BODY>`: keeps the id and author.
+- `scree decision add <TICKET> <QUESTION>`: `--option` (repeatable), `--recommend <N>`. Ids are `D-<n>` per Project, and `KEY-D-<n>` names another Project.
+- `scree decision link <ID> <TICKET>`: same Project only.
+- `scree decision unlink <ID> <TICKET>`: a missing link is not an error.
+- `scree decision answer <ID> [TEXT]`: human only. `--option <N>`, `--accept`, `--rationale`.
+- `scree decision supersede <ID>`: `--by <ID>`, the replacing Decision.
+- `scree decisions`: `--open` (default), `--decided` (newest first), and with `--decided`: `--since <WHEN>`, `--search <TEXT>` (case-insensitive ASCII), `--limit` (default 50), `--include-superseded`. Scope flags.
+- `scree doctor`: print how this call is set up.

@@ -2,9 +2,23 @@
 
 {{purpose}}
 
+## Output and exit codes
+
+{{output}}
+
+{{reference}}
+
 ## Work loop
 
 {{workflow}}
+
+## Tickets and Decisions
+
+{{decisions}}
+
+## When `next` is empty
+
+{{empty-next}}
 
 ## Tickets for humans
 
@@ -14,14 +28,10 @@
 
 {{scoping}}
 
-## Output and errors
-
-{{output}}
-
 ## Long text
 
 {{input}}
 
-## Command reference
+## Commands
 
-{{reference}}
+{{commands}}

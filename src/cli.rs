@@ -610,19 +610,19 @@ pub enum Command {
     #[belay(reads)]
     Show { id: String },
     /// Write the named tickets and their subtasks, or with --all every ticket of the Project, to stdout as one JSON document
-    #[belay(reads, needs_dir)]
+    #[belay(reads, needs_dir, hidden_from_skill)]
     Export(ExportArgs),
     /// Load a `scree export` file into the current Project as new tickets, skipping records already in the database; exits 1 when it skipped any
-    #[belay(writes, needs_dir)]
+    #[belay(writes, needs_dir, hidden_from_skill)]
     Import(ImportArgs),
     /// List tickets
     #[belay(writes, needs_dir)]
     List(ListArgs),
     /// Draw the dependency graph of the listed tickets
-    #[belay(writes, needs_dir)]
+    #[belay(writes, needs_dir, hidden_from_skill)]
     Graph(GraphArgs),
     /// Plan the backlog into parallel dependency streams
-    #[belay(writes, needs_dir)]
+    #[belay(writes, needs_dir, hidden_from_skill)]
     Streams(StreamsArgs),
     /// Change a ticket's title, description, plan or assignee
     #[belay(writes)]
@@ -721,14 +721,14 @@ pub enum Command {
     #[belay(reads, needs_dir)]
     Doctor,
     /// Open the interactive terminal UI
-    #[belay(local, needs_dir)]
+    #[belay(local, needs_dir, hidden_from_skill)]
     Tui,
     /// Serve the web UI in a browser (loopback by default; for humans)
     #[command(
         args_conflicts_with_subcommands = true,
         override_usage = "scree web [OPTIONS] [COMMAND]"
     )]
-    #[belay(local)]
+    #[belay(local, hidden_from_skill)]
     Web {
         #[command(subcommand)]
         command: Option<WebCommand>,
@@ -752,7 +752,7 @@ pub enum Command {
 #[derive(Subcommand, Debug, belay_core::Specs)]
 pub enum WebCommand {
     /// Print the running web server's URL (exit 3 if none runs)
-    #[belay(reads)]
+    #[belay(reads, hidden_from_skill)]
     Status,
 }
 

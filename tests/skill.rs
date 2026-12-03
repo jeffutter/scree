@@ -36,6 +36,6 @@ fn criterion_help_keeps_the_repeatable_and_decision_add_guidance() {
     assert!(line.contains("goes in `decision add`"), "{line}");
 
     let skill = String::from_utf8(e.run(&["skill"]).stdout).unwrap();
-    assert!(skill.matches("decision add").count() >= 6);
+    assert!(skill.contains("with `scree decision add`, however it is phrased"));
     assert!(skill.contains("goes in `decision add`, not in a ticket or criterion"));
 }
