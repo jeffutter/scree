@@ -1023,6 +1023,19 @@ fn criteria_key(state: &mut State, c: char) -> Option<Vec<Effect>> {
         seed: String::new(),
         prompt: Prompt::new(label, ""),
     };
+    // Space/v with nothing selected picks the first unchecked criterion (or
+    // the first one) so the key is never silently inert.
+    if matches!(c, ' ' | 'v') && d.sel.is_none() {
+        let crit = &d.ticket.criteria;
+        if let Some(i) = crit
+            .iter()
+            .position(|c| !c.checked)
+            .or((!crit.is_empty()).then_some(0))
+        {
+            d.sel = Some(DetailSel::Criterion(i));
+            d.reveal = true;
+        }
+    }
     let criterion = match d.sel {
         Some(DetailSel::Criterion(i)) => d.ticket.criteria.get(i).cloned(),
         _ => None,
@@ -2699,9 +2712,7 @@ mod tests {
         }
         let mut s = rich();
         update(&mut s, press('v'));
-        assert!(s.prompt.is_none(), "inert without a selection");
-        update(&mut s, press(']'));
-        update(&mut s, press('v'));
+        assert!(s.prompt.is_some(), "selects the first unchecked criterion");
         update(&mut s, code(KeyCode::Esc));
         assert!(s.prompt.is_none());
     }

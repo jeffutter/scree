@@ -127,7 +127,7 @@ const HINTS_DETAIL: [(&str, &str); 11] = [
     ("Space", "check"),
     ("m/M", "comment"),
     ("n", "criterion"),
-    ("[/]", "select"),
+    ("[/]", "select criterion"),
     ("b/B", "add/rm blocker"),
     ("X", "remove"),
     ("j/k", "scroll"),
