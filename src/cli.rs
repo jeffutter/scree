@@ -753,6 +753,13 @@ pub enum Command {
         #[arg(long = "i-know-this-is-open")]
         i_know_this_is_open: bool,
     },
+    /// Print the shell completions of scree
+    #[belay(local, hidden_from_skill)]
+    Completions {
+        /// The shell to complete for
+        #[arg(value_enum)]
+        shell: belay_cli::Shell,
+    },
     /// Hide a ticket (and its subtasks) from list without --archived
     #[belay(writes, hidden_from_skill)]
     Archive { id: String },

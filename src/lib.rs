@@ -208,6 +208,15 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
         return Ok(Reply::new(RawText::empty()));
     }
     let identity = cli.caller().expect(HUMAN_ROLE).clone();
+    // Completions come from the clap tree alone and need no database.
+    if let Some(Command::Completions { shell }) = &command {
+        use clap::CommandFactory;
+        return Ok(Reply::new(belay_cli::Completions::new(
+            cli::Root::command(),
+            *shell,
+            TOOL.name,
+        )));
+    }
     // The skill is raw text and needs no database: handle it before db::open.
     if let Some(Command::Skill { check }) = &command {
         let skill = skill::skill();
@@ -422,7 +431,9 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
         Command::Tui | Command::Web { .. } | Command::Doctor => {
             unreachable!("handled before identity resolves")
         }
-        Command::Skill { .. } => unreachable!("handled before the database opens"),
+        Command::Skill { .. } | Command::Completions { .. } => {
+            unreachable!("handled before the database opens")
+        }
         Command::Sweep { dry_run } => {
             let r = sweep::sweep_command(&mut conn, cwd, project.as_deref(), dry_run)?;
             Ok(Reply::new(SweepOut(r)))
