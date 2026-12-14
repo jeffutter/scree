@@ -9,7 +9,7 @@
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html as Markup, html};
 use rusqlite::Connection;
 
 use crate::cli::Status;

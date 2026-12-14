@@ -13,7 +13,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use maud::{Markup, html};
+use maud::{Html as Markup, html};
 
 use crate::graph::{Graph, Node};
 

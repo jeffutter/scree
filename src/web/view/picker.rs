@@ -3,7 +3,7 @@
 //! anything (`shell.js` only submits on change; the Apply button, shown only
 //! without script, covers that case). The values are the ones `web::scope::parse` reads.
 
-use maud::{Markup, html};
+use maud::{Html as Markup, html};
 
 use crate::model::ProjectOverview;
 use crate::ticket::ScopeFilter;

@@ -6,7 +6,7 @@
 //! survive only for `http`, `https` and relative targets, and images collapse
 //! to their alt text so no `<img>` is emitted and nothing is fetched.
 
-use maud::{Markup, PreEscaped};
+use maud::Html as Markup;
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd, html};
 
 /// Render `src` as sanitized HTML.
@@ -29,8 +29,8 @@ pub fn render(src: &str) -> Markup {
     });
     let mut out = String::new();
     html::push_html(&mut out, events);
-    // Every byte came from the writer over sanitized events.
-    PreEscaped(out)
+    // XSS-SAFETY: pulldown-cmark escapes all text, and raw HTML events are dealt with above.
+    Markup::from_already_escaped(out)
 }
 
 /// True for `http:`, `https:` and scheme-less (relative) targets. Browsers

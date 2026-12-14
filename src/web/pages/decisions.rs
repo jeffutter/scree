@@ -15,7 +15,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, RawQuery, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html as Markup, html};
 use rusqlite::Connection;
 
 use crate::decision::{self, Ctx, Resolution};

@@ -8,7 +8,7 @@ use axum::extract::{RawQuery, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Response};
 use clap::ValueEnum;
-use maud::{Markup, html};
+use maud::{Html as Markup, html};
 use rusqlite::Connection;
 
 use crate::cli::{ForWho, Status};

@@ -1,7 +1,7 @@
 //! One ticket as a list row. Every ticket-supplied string goes through maud's
 //! escaping; nothing here builds markup from ticket text.
 
-use maud::{Markup, html};
+use maud::{Html as Markup, html};
 
 use crate::model::Ticket;
 use crate::web::view::components;

@@ -4,7 +4,7 @@
 
 use std::sync::OnceLock;
 
-use maud::{DOCTYPE, Markup, html};
+use maud::{DOCTYPE, Html as Markup, html};
 
 use super::components;
 use crate::ticket::ScopeFilter;

@@ -8,7 +8,7 @@ use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html as Markup, html};
 
 use crate::error::{Error, Result};
 use crate::ticket::{self, NewTicket, ScopeFilter};

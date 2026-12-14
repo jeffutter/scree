@@ -1,7 +1,7 @@
 //! Fragments every screen reuses. Text is escaped by maud; the only markup a
 //! caller passes in is the already escaped body of a dialog.
 
-use maud::{Markup, html};
+use maud::{Html as Markup, html};
 
 /// Shown on every page of a server bound to a network address. Not dismissible.
 pub fn network_banner() -> Markup {
