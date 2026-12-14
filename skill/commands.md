@@ -35,4 +35,5 @@ Human-only commands (`tui`, `web`, `graph`, `streams`, `export`, `import`) are n
 - `scree decision answer <ID> [TEXT]`: human only. `--option <N>`, `--accept`, `--rationale`.
 - `scree decision supersede <ID>`: `--by <ID>`, the replacing Decision.
 - `scree decisions`: `--open` (default), `--decided` (newest first), and with `--decided`: `--since <WHEN>`, `--search <TEXT>` (case-insensitive ASCII), `--limit` (default 50), `--include-superseded`. Scope flags.
+- `scree docs [TOPIC]`: print a longer guide, or list the topics.
 - `scree doctor`: print how this call is set up.

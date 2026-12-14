@@ -135,6 +135,7 @@ fn specs_are_pinned_to_their_classification() {
     expected.extend(
         [
             "decision answer: writes dir=true roles=human_only skill=true mcp=false",
+            "docs: local dir=false roles=any skill=true mcp=false",
             "doctor: reads dir=true roles=any skill=true mcp=false",
             "show: reads dir=false roles=any skill=true mcp=false",
             // For humans: the skill names them and points at --help.
@@ -327,6 +328,7 @@ fn ignore_dir_args(path: &str, fx: &Fixture) -> Vec<Vec<String>> {
     let cid = fx.comment_id.to_string();
     let p = |name: &str| fx.payload_dir.join(name).to_str().unwrap().to_string();
     match path {
+        "docs" => vec![vec!["docs".into()], vec!["docs".into(), "decisions".into()]],
         "abandon" => vec![
             vec!["abandon".into(), fx.t_draft.clone(), "not needed".into()],
             vec![

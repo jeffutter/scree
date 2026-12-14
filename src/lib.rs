@@ -34,7 +34,7 @@ use std::path::{Path, PathBuf};
 
 use belay_core::Role;
 use belay_core::{Caller, Env};
-use belay_core::{Diagnostics, FormatReport, RoleReport};
+use belay_core::{Diagnostics, FormatReport, RoleReport, ServerReport};
 use belay_core::{Format, FormatReason, RawText, Reply, Warning};
 use cli::{
     Command, CommentCommand, CriteriaCommand, DecisionCommand, DepCommand, ProjectCommand, Root,
@@ -175,7 +175,27 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
         let path = belay_sqlite::resolve_path(&TOOL, db.as_deref(), env)?;
         let caller = cli.caller().expect(HUMAN_ROLE);
         let (format, format_reason) = cli.format();
-        let scope = belay_git::detect(cwd)?.report();
+        // A broken setup is a finding, not a failure: the other parts are
+        // still reported. A missing or older database is neither, as the next
+        // command creates or upgrades it.
+        let mut problems = Vec::new();
+        let scope = match belay_git::detect(cwd) {
+            Ok(scope) => Some(scope.report()),
+            Err(e) => {
+                problems.push(format!("scope: {}", Error::from(e).detail()));
+                None
+            }
+        };
+        let database = db::read_only_report(&path);
+        if let Some(p) = &database.problem
+            && !matches!(p.as_str(), "missing" | "behind")
+        {
+            problems.push(format!("database: {p}"));
+        }
+        let server = belay_discovery::report::<web::control::Status>(&path, |s| s.url.clone());
+        if let ServerReport::Unreachable { problem } = &server {
+            problems.push(format!("server: {problem}"));
+        }
         return Ok(Reply::new(Diagnostics {
             role: Some(RoleReport {
                 role: caller.role_label,
@@ -185,12 +205,10 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
                 format,
                 reason: format_reason,
             }),
-            database: Some(db::read_only_report(&path)),
-            scope: Some(scope),
-            server: Some(belay_discovery::report::<web::control::Status>(
-                &path,
-                |s| s.url.clone(),
-            )),
+            database: Some(database),
+            scope,
+            server: Some(server),
+            problems,
             ..Diagnostics::default()
         }));
     }
@@ -216,6 +234,9 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
             *shell,
             TOOL.name,
         )));
+    }
+    if let Some(Command::Docs { topic }) = &command {
+        return Ok(Reply::new(skill::topics().docs_reply(topic.as_deref())?));
     }
     // The skill is raw text and needs no database: handle it before db::open.
     if let Some(Command::Skill { check }) = &command {
@@ -431,7 +452,7 @@ pub fn run(root: Root, cli: &belay_cli::Cli, env: &Env, cwd: &Path) -> Result<Re
         Command::Tui | Command::Web { .. } | Command::Doctor => {
             unreachable!("handled before identity resolves")
         }
-        Command::Skill { .. } | Command::Completions { .. } => {
+        Command::Skill { .. } | Command::Completions { .. } | Command::Docs { .. } => {
             unreachable!("handled before the database opens")
         }
         Command::Sweep { dry_run } => {

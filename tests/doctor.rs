@@ -179,10 +179,30 @@ fn newer_database_reports_problem_row() {
     conn.execute_batch("PRAGMA user_version = 99").unwrap();
     drop(conn);
     let out = e.run(&["doctor"]);
-    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(out.status.code(), Some(1));
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(v["database"]["problem"], "newer than supported");
+    assert_eq!(v["problems"][0], "database: newer than supported");
     assert_eq!(v["database"]["schema_version"], 99);
+}
+
+/// Without git the scope is a finding; every other part is still reported.
+#[test]
+fn missing_git_is_a_problem_not_a_failure() {
+    let e = Env::new();
+    let out = e
+        .cmd_at(e.path(), &["doctor"])
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1), "{}", Env::stderr(&out));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(v.get("scope").is_none(), "{v}");
+    for key in ["role", "format", "database", "server"] {
+        assert!(v.get(key).is_some(), "missing key: {key}");
+    }
+    let problem = v["problems"][0].as_str().unwrap();
+    assert!(problem.starts_with("scope: cannot run git"), "{problem}");
 }
 
 /// Scope: none outside a repo, checkout inside one.

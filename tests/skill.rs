@@ -13,6 +13,19 @@ fn skill_and_its_check_do_not_create_the_database() {
 }
 
 #[test]
+fn docs_lists_topics_and_prints_one_as_prose() {
+    let e = Env::new();
+    let index = e.ok(&["docs"]);
+    assert_eq!(index[0]["name"], "decisions");
+    let text = e.stdout(&["docs", "decisions"]);
+    assert!(text.starts_with("# Raising a Decision\n"), "{text}");
+    let unknown = e.run(&["docs", "nope"]);
+    assert_eq!(unknown.status.code(), Some(2));
+    assert!(Env::stderr(&unknown).contains("valid: decisions"));
+    assert!(!e.db().exists(), "docs must not create the database");
+}
+
+#[test]
 fn import_help_states_json_not_html_bundle() {
     let e = Env::new();
     let help = String::from_utf8(e.run(&["import", "--help"]).stdout).unwrap();

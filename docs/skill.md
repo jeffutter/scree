@@ -24,6 +24,7 @@ Every agent session loads the whole file, so its size is a cost paid on each ses
 Tests keep the hand-written parts in step with the CLI:
 
 - `command_list_matches_the_cli` (`src/skill.rs`) checks `skill/commands.md` against the clap tree and the command records: one line for each command whose record has `in_skill` (`hidden_from_skill` absent in `src/cli.rs`), none for any other; each line shows the command's positionals and names each of its flags, except the `--<field>-file` forms and the scope flags, which are stated once; and no line names a flag its command lacks.
+- `scree docs TOPIC` serves prose needed only now and then (`skill/topics/`, registered in `TOPICS` in `src/skill.rs`), so sessions do not pay for it. The skill names the topic where it applies; tests check that the name exists and that the topic's commands parse.
 - `belay_skill::testing::assert_prose_parses` checks that every indented `scree ...` command in the prose parses against the clap tree.
 - `insta` snapshots the full generated skill.
 

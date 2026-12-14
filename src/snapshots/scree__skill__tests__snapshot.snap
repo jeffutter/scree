@@ -39,6 +39,7 @@ Exit codes:
 | 3 | `not_found` | Missing target or no running server | Check the id. |
 | 4 | `invalid`, `refused` | Content rejected, or a rule forbids the action | Read the message and fix the cause (blocked, open criteria, open subtasks, human-only, cycle, cross-Project). Use `--force` only when the human told you to. |
 | 5 | `conflict` | Another writer got there first | Already active, or your claim was lost. Pick another ticket. |
+| 6 | `unavailable` | A program the tool needs is missing or cannot run | Install it or enter the dev shell, run `doctor` if the tool has one, then retry. |
 | 7 |  | Timed out, and a result is printed | Run the command again to keep waiting. |
 | 8 | `storage`, `busy` | Database, schema or file system error | Retry once if the code is busy. Otherwise report it. |
 
@@ -75,17 +76,7 @@ A subtask under a ticket you have claimed may be `ready`:
 
 Raise a Decision only for a choice that is costly to reverse and that only a human can settle. Otherwise pick the best option and say why in a comment.
 
-To raise a Decision:
-
-1. Search for an earlier answer: `scree decisions --decided --search "layout"`.
-2. If a matching Decision exists, open or decided, link it to your ticket and stop: `scree decision link D-3 SCR-12`.
-3. Pick the ticket the choice affects. If there is none, first create a draft ticket for that work (not for the question).
-4. Add the Decision with 2 to 4 distinct options, and your preferred one as `--recommend` (1-based):
-
-        scree decision add SCR-12 "Which layout?" --option "Flat files" --option "Nested folders" --recommend 1
-
-5. If the output lists a matching `similar` Decision, link that one too.
-6. Work another ticket: one waiting on an open Decision is not Available. Do not poll. Only a human answers (`decision answer`). Report the waiting tickets at the end of the session.
+Before you raise one, read the steps with `scree docs decisions`. A ticket waiting on an open Decision is not Available: work another, do not poll (only a human answers), and report the waiting tickets at the end of the session.
 
 ## When `next` is empty
 
@@ -154,4 +145,5 @@ Human-only commands (`tui`, `web`, `graph`, `streams`, `export`, `import`) are n
 - `scree decision answer <ID> [TEXT]`: human only. `--option <N>`, `--accept`, `--rationale`.
 - `scree decision supersede <ID>`: `--by <ID>`, the replacing Decision.
 - `scree decisions`: `--open` (default), `--decided` (newest first), and with `--decided`: `--since <WHEN>`, `--search <TEXT>` (case-insensitive ASCII), `--limit` (default 50), `--include-superseded`. Scope flags.
+- `scree docs [TOPIC]`: print a longer guide, or list the topics.
 - `scree doctor`: print how this call is set up.

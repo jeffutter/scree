@@ -497,9 +497,9 @@ fn git_dir_env_applies() {
     assert_eq!(v["project"]["root"], elsewhere.to_str().unwrap());
 }
 
-/// With git missing the scope is unknown: storage error, nothing written.
+/// With git missing the scope is unknown: unavailable error, nothing written.
 #[test]
-fn git_missing_is_a_storage_error_and_writes_nothing() {
+fn git_missing_is_an_unavailable_error_and_writes_nothing() {
     let e = Env::new();
     let repo = e.repo("a", "my-app");
     let out = e
@@ -507,7 +507,7 @@ fn git_missing_is_a_storage_error_and_writes_nothing() {
         .env("PATH", "")
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(8), "{}", Env::stderr(&out));
+    assert_eq!(out.status.code(), Some(6), "{}", Env::stderr(&out));
     let n: i64 = rusqlite::Connection::open(e.db())
         .ok()
         .and_then(|c| {

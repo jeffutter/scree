@@ -189,11 +189,11 @@ fn git_failing_skips_with_warning() {
         &["worktree", "remove", "--force", wt.to_str().unwrap()],
     );
     // An empty PATH makes git unrunnable. Scope detection needs git, so the
-    // command stops with a storage error (exit 8) before sweeping: the scope
+    // command stops with an unavailable error (exit 6) before sweeping: the scope
     // is unknown, and the old binary read it as "no repository" (exit 1 after
     // skipping every Project with a warning).
     let out = e.run_env_at(e.path(), &[("PATH", "")], &["sweep"]);
-    assert_eq!(out.status.code(), Some(8), "{out:?}");
+    assert_eq!(out.status.code(), Some(6), "{out:?}");
     assert_eq!(
         e.q::<i64>("SELECT COUNT(*) FROM tickets WHERE archived_at IS NOT NULL"),
         0

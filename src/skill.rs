@@ -10,6 +10,7 @@
 //! and scope wording on each command. The tests below keep the hand-written list
 //! in step with the clap tree.
 
+use belay_cli::Contract;
 use belay_core::{CommandSpec, Specs};
 use belay_skill::Skill;
 use clap::CommandFactory;
@@ -32,6 +33,23 @@ const SLOTS: [(&str, &str); 8] = [
 ];
 
 const DESCRIPTION: &str = "Track and work tickets and decisions with scree. Use when picking up, creating or finishing work items, or recording a question or decision.";
+
+/// Prose an agent needs only now and then, served by `scree docs` so that the
+/// skill, which every session loads, stays short. `(topic, summary, text)`.
+const TOPICS: [(&str, &str, &str); 1] = [(
+    "decisions",
+    "The steps to raise a Decision",
+    include_str!("../skill/topics/decisions.md"),
+)];
+
+/// What `scree docs` answers from.
+pub fn topics() -> Contract {
+    TOPICS
+        .iter()
+        .fold(Contract::new(), |all, &(name, summary, text)| {
+            all.doc(name, summary, text)
+        })
+}
 
 /// Where scree's exit statuses mean more than belay's wording says. The table
 /// is the one place the skill says what to do for each code.
@@ -208,6 +226,34 @@ mod tests {
     #[test]
     fn prose_commands_parse() {
         belay_skill::testing::assert_prose_parses(&skill());
+    }
+
+    /// The topics are prose too: their commands must parse.
+    #[test]
+    fn topic_commands_parse() {
+        for (_, _, text) in TOPICS {
+            belay_skill::testing::assert_prose_parses(&Skill {
+                template: "{{topic}}\n{{reference}}\n{{input}}",
+                slots: &[("topic", text)],
+                ..skill()
+            });
+        }
+    }
+
+    /// Prose that points at a topic must name one that exists.
+    #[test]
+    fn referenced_topics_exist() {
+        let text = skill().generate().unwrap().0;
+        let referenced: Vec<&str> = text
+            .split("`scree docs ")
+            .skip(1)
+            .filter_map(|rest| rest.split_once('`').map(|(name, _)| name))
+            .filter(|name| !name.starts_with('['))
+            .collect();
+        assert!(!referenced.is_empty());
+        for name in referenced {
+            assert!(topics().docs_reply(Some(name)).is_ok(), "{name}");
+        }
     }
 
     #[test]

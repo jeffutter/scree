@@ -38,6 +38,9 @@ pub enum Error {
     /// The skill file could not be generated or checked (belay-skill).
     #[error(transparent)]
     Skill(#[from] belay_skill::Error),
+    /// `scree docs` was asked for a topic that does not exist.
+    #[error(transparent)]
+    Docs(#[from] belay_cli::ContractError),
     /// The work belay-cli does around a command, such as setting up signals.
     #[error(transparent)]
     Cli(#[from] belay_cli::CliError),
@@ -108,6 +111,7 @@ impl Categorize for Error {
             Error::Discovery(e) => e.category(),
             Error::Skill(e) => e.category(),
             Error::Cli(e) => e.category(),
+            Error::Docs(e) => e.category(),
             Error::Io(_) | Error::Storage(_) => Category::Storage,
         }
     }

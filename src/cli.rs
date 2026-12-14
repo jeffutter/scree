@@ -729,6 +729,12 @@ pub enum Command {
         #[arg(long, value_name = "PATH")]
         check: Option<PathBuf>,
     },
+    /// Print a longer guide for agents, or list the topics
+    #[belay(local)]
+    Docs {
+        /// The topic to print; leave it out to list them
+        topic: Option<String>,
+    },
     /// Print how this call is set up
     #[belay(reads, needs_dir)]
     Doctor,
