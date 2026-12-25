@@ -14,7 +14,7 @@
     # `belay-pins` check verifies Cargo.toml tags, Cargo.lock sources, and workflow refs
     # against flake.lock. See docs/belay-findings.md "Re-lock" for the procedure.
     belay = {
-      url = "github:jeffutter/belay?ref=v0.2.0";
+      url = "github:jeffutter/belay?ref=v0.3.0";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.flake-utils.follows = "flake-utils";
       inputs.rust-overlay.follows = "rust-overlay";
@@ -84,9 +84,9 @@
           # Production code is linted with clippy.toml's disallowed lints; test code
           # (clippy-tests) reads the environment and prints skip notes, so it runs
           # with those two lints off.
-          clippyExtraArgs = "--lib --bins --features test-routes -- -D warnings";
-          clippyTestArgs = "--tests --features test-routes -- -D warnings -A clippy::disallowed_methods -A clippy::disallowed_macros";
-          nextestExtraArgs = "--features test-routes";
+          clippyExtraArgs = "--workspace --lib --bins --features test-routes -- -D warnings";
+          clippyTestArgs = "--workspace --tests --features test-routes -- -D warnings -A clippy::disallowed_methods -A clippy::disallowed_macros";
+          nextestExtraArgs = "--workspace --features test-routes";
           extraChecks = {
             inherit herdr-mod;
             home-module = home-module-check;
@@ -218,10 +218,10 @@
                 || { echo "FAIL: Linux Install.WantedBy"; cat "$linuxJsonPath" | jq . >&2; exit 1; }
               jq -e '.Service.Restart == "always"' < "$linuxJsonPath" > /dev/null \
                 || { echo "FAIL: Linux Service.Restart"; exit 1; }
-              jq -e '.Service.Environment | any(startswith("SCREE_DB=") and contains("scree/scree.db"))' \
+              jq -e '.Service.Environment | map(fromjson) | any(startswith("SCREE_DB=") and contains("scree/scree.db"))' \
                 < "$linuxJsonPath" > /dev/null \
                 || { echo "FAIL: Linux SCREE_DB env"; exit 1; }
-              jq -e '.Service.Environment | any(startswith("PATH=") and contains("git"))' \
+              jq -e '.Service.Environment | map(fromjson) | any(startswith("PATH=") and contains("git"))' \
                 < "$linuxJsonPath" > /dev/null \
                 || { echo "FAIL: Linux PATH with git"; exit 1; }
               jq -e '.Service.ExecStart

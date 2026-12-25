@@ -30,7 +30,8 @@ Command grammar for v1. Vocabulary is in `../GLOSSARY.md`, storage in `data-mode
 ## Projects and keys
 
 - A Project is a repository's root checkout path. It is created the first time a write happens in that repo. Reads never create one.
-- Detection uses `git rev-parse` through belay-git. Bare repos count as outside any repo; a submodule is its own Project. If git cannot run, the command fails with an `unavailable` error (exit 6) rather than guessing `LOCAL`.
+- Detection uses `git rev-parse` through belay-git. Bare repos count as outside any repo; a submodule is its own Project. If git cannot run or fails (a `safe.directory` refusal, say), the command fails with an `unavailable` error (exit 6) rather than guessing `LOCAL`; `done` only records HEAD, so there a failing git is a warning. `GIT_DIR`, `GIT_WORK_TREE` and the other variables that choose a repository are ignored.
+- Text given as an argument that looks like a long flag (`--word`) must follow `--`.
 - Key: the initials of the directory name when it has two or more words (split on anything not `A-Z0-9`), else its first three characters; upper-cased, padded with `X` to 2 and clamped to 5. A taken key gets the smallest numeric suffix from 2 (`MA`, `MA2`), trimming the base to stay within 5.
 - `--key` is accepted only when the Project is first seen and must be `A-Z0-9`, 2 to 5 characters, and free (`LOCAL` is taken). Afterwards it is refused (exit 4).
 - Writes: inside a repo, the ticket goes to that Project and Worktree. Outside, `--project PATH` names a repo or linked worktree to write to (ignored inside a repo); with neither, the ticket is an unscoped `LOCAL` ticket.
@@ -165,4 +166,5 @@ Array order is part of the contract. Top-level tickets are sorted by `(position,
 | 3 | not found |
 | 4 | refused by a rule (`refused`: blocked, open criteria, open subtasks, human-only, cycle, cross-Project) or content rejected (`invalid`: a path that is not UTF-8 or not a git root) |
 | 5 | conflict: already active, claim lost. The caller may retry or pick another ticket |
+| 6 | unavailable: git is missing or fails |
 | 8 | storage or busy: database, migration, schema or file system error, a database that cannot be located, an unreadable working directory |

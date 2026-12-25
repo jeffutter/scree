@@ -6,6 +6,8 @@ use belay_cli::{
 };
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
+use crate::TOOL;
+
 /// `SCREE_PROJECT=""` (or `--project ""`) is a usage error, not the current directory.
 fn non_empty_path(s: &str) -> Result<PathBuf, String> {
     if s.is_empty() {
@@ -104,8 +106,7 @@ text_name!(
 // describes a directory of html, so ImportPath states its own sentence.
 source_help!(ImportPath, "JSON file to import, or `-` for stdin");
 
-// The same prefix and human name as in `TOOL`.
-belay_cli::global_args!("SCREE", human = "human");
+belay_cli::global_args!(TOOL);
 
 #[derive(Debug, Parser)]
 #[command(name = "scree", version, about = "Local ticket tracker")]

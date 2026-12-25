@@ -232,7 +232,17 @@ pub fn done(
     commits: &[String],
 ) -> Result<TicketDetail> {
     ctx.sweep(conn, None, true)?;
-    let head = belay_git::head(ctx.cwd)?;
+    // `done` only records HEAD, so a git that fails (a `safe.directory`
+    // refusal, say) costs the link and not the transition.
+    let head = match belay_git::head(ctx.cwd) {
+        Err(e @ belay_git::Error::Git { .. }) => {
+            ctx.advisor
+                .borrow_mut()
+                .push(Warning(format!("HEAD not recorded: {e}")));
+            None
+        }
+        other => other?,
+    };
     let mut links: Vec<ticket::CommitLink> = head
         .iter()
         .map(|h| ticket::CommitLink {

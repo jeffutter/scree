@@ -3,8 +3,8 @@
 //! AGENTS.md promises that every test clears `SCREE_*`, `CLAUDECODE`,
 //! `AI_AGENT` and `GIT_*` and runs outside any repo unless it is testing scope.
 //! Isolation comes from `belay_test::isolated_command`; this module adds only
-//! the scree-specific extras: a `GIT_*` prefix sweep (belay scrubs git by name
-//! only) and `GIT_CONFIG_GLOBAL=/dev/null`.
+//! the scree-specific extras: its own `GIT_*` prefix sweep and
+//! `GIT_CONFIG_GLOBAL=/dev/null`.
 //!
 //! Compiled into every integration binary through `mod common;`, never as a
 //! target of its own, so items only some binaries use are allowed to look dead.
@@ -24,8 +24,8 @@ const HARNESS_OVERRIDES: &[&str] = &["SCREE_DB", "GIT_CONFIG_GLOBAL"];
 
 /// Remove every parent variable whose key starts with `GIT_`, then pin
 /// `GIT_CONFIG_GLOBAL` to `/dev/null` so a host-level gitconfig cannot leak in.
-/// Applied after `isolated_command` (which already removes `GIT_DIR` and
-/// `GIT_WORK_TREE` by name) because scree's scope detection shells out to git.
+/// Applied after `isolated_command` because scree's scope detection shells out
+/// to git.
 fn sweep_git(cmd: &mut Command) {
     sweep_git_keys(cmd, std::env::vars_os().map(|(key, _)| key));
     // Rust applies env/env_remove in order, so the override must come last.
@@ -396,6 +396,10 @@ pub fn assert_spawn_is_scrubbed() {
         std::env::set_var("GIT_CONFIG_GLOBAL", "/tmp/host_leak_sentinel.gitconfig");
         std::env::set_var("SCREE_SENTINEL", "host_value");
         std::env::set_var("GIT_SENTINEL", "host_value");
+        // belay removes the `GIT_*` variables the parent has, so plant the two
+        // checked by name below.
+        std::env::set_var("GIT_DIR", "/tmp/host_leak_sentinel.git");
+        std::env::set_var("GIT_WORK_TREE", "/tmp/host_leak_sentinel.tree");
     }
 
     let e = Env::new();

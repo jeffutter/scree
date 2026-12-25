@@ -287,6 +287,32 @@ fn sweep_advisory_is_contract_warning() {
     }
 }
 
+/// `done` only records HEAD: a git that fails there warns and the ticket is
+/// still done.
+#[test]
+fn done_with_a_failing_git_warns_and_records_no_commit() {
+    let e = env();
+    let repo = my_app(&e);
+    e.ok_at(&repo, &["add", "ticket", "--status", "ready"]);
+    e.ok_at(&repo, &["start", "MA-1"]);
+    let bin = e.path().join("brokenbin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let script = bin.join("git");
+    std::fs::write(&script, "#!/bin/sh\necho 'fatal: refused' >&2\nexit 128\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = bin.display().to_string();
+    let out = e.run_env_at(&repo, &[("PATH", &path)], &["done", "MA-1"]);
+    assert!(out.status.success(), "{}", Env::stderr(&out));
+    let stderr = Env::stderr(&out);
+    assert!(stderr.contains("warning: HEAD not recorded:"), "{stderr}");
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["status"], "done");
+}
+
 /// The warning survives SCREE_LOG=off: it is a contract warning, not a log line.
 #[test]
 fn sweep_warning_survives_log_off() {

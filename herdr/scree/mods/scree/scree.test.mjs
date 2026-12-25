@@ -173,18 +173,18 @@ assert(!editArgs(T, { title: "A" }).includes("--status"), "edit has no --status:
 assert.deepEqual(editErrors({ title: "  ", description: "x" }), [{ field: "title", message: "title must not be empty" }], "names the missing field");
 assert.deepEqual(editErrors({ title: "ok" }), []);
 assert.deepEqual(editErrors({}), [{ field: "title", message: "title must not be empty" }]);
-assert.deepEqual(addArgs({ title: "N" }, {}), ["--json", "--role", "human", "add", "N"]);
+assert.deepEqual(addArgs({ title: "N" }, {}), ["--json", "--role", "human", "add", "--", "N"]);
 assert.deepEqual(addArgs({ title: "T", description: "d", criteria: "a\n\n b \n", for: "human", status: "ready" }),
-  ["--json", "--role", "human", "add", "T", "--description", "d", "--criterion", "a", "--criterion", "b", "--for", "human", "--status", "ready"],
+  ["--json", "--role", "human", "add", "--description", "d", "--criterion", "a", "--criterion", "b", "--for", "human", "--status", "ready", "--", "T"],
   "one --criterion per non-empty line");
-assert.deepEqual(addArgs({ title: "T", description: "", plan: "", criteria: "  \n" }), ["--json", "--role", "human", "add", "T"], "empty optional fields omitted");
+assert.deepEqual(addArgs({ title: "T", description: "", plan: "", criteria: "  \n" }), ["--json", "--role", "human", "add", "--", "T"], "empty optional fields omitted");
 assert(!addArgs({ title: "T", for: "agent", status: "draft" }).includes("--project"), "scope comes from cwd, not --project");
 assert.deepEqual(criteriaLines("a\r\n\r\n-\n  b  "), ["a", "b"], "CRLF and blanks dropped, and a lone dash (stdin to scree)");
 assert.deepEqual(criteriaLines(""), []);
 assert.deepEqual(CREATE_STATUSES, ["draft", "ready"], "only draft and ready are legal at create");
 assert.deepEqual(editErrors({ title: " " }).map((e) => e.field), ["title"], "create reuses the title check");
 assert.deepEqual(addArgs({ title: "N", plan: "-" }, { parent: "SCR-2" }),
-  ["--json", "--role", "human", "add", "N", "--parent", "SCR-2"], "a lone dash is omitted, not a stdin read");
+  ["--json", "--role", "human", "add", "--parent", "SCR-2", "--", "N"], "a lone dash is omitted, not a stdin read");
 assert.deepEqual(editErrors({ title: "-" }).map((e) => e.field), ["title"], "a lone dash title is refused in the form");
 assert.deepEqual(textFlag("--description", null), []);
 assert.deepEqual(textFlag("--description", "x"), ["--description", "x"]);
@@ -646,7 +646,7 @@ if (process.env.SCREE_MUTANT) {
 
 // Comment edit: gated argv with exact flags; unchanged body runs nothing; blank and "-" are errors.
 const CT = { id: "SCR-1" }, CC = { id: 7, body: "old text" };
-assert.deepEqual(commentEditArgs(CT, CC, "new text"), ["--json", "--role", "human", "comment", "edit", "SCR-1", "7", "new text"]);
+assert.deepEqual(commentEditArgs(CT, CC, "new text"), ["--json", "--role", "human", "comment", "edit", "SCR-1", "7", "--", "new text"]);
 assert(isBuilt(commentEditArgs(CT, CC, "new text")), "commentEditArgs output passes the gate");
 assert.equal(commentEditArgs(CT, CC, "old text"), null, "an unchanged body runs nothing");
 assert.deepEqual(commentErrors("  "), [{ field: "comment", message: "comment must not be empty" }]);
@@ -667,7 +667,7 @@ assert(!isBuilt(["--json", "--role", "human", "comment", "edit", "SCR-1", "7", "
 console.log("comment edit tests ok");
 
 // Comment add: gated argv, and the editor methods run against stubbed host calls.
-assert.deepEqual(commentAddArgs(CT, "- a list\n- body"), ["--json", "--role", "human", "comment", "add", "SCR-1", "- a list\n- body"]);
+assert.deepEqual(commentAddArgs(CT, "- a list\n- body"), ["--json", "--role", "human", "comment", "add", "SCR-1", "--", "- a list\n- body"]);
 assert(isBuilt(commentAddArgs(CT, "x")), "commentAddArgs output passes the gate");
 {
   const start = src.indexOf("  commentKey(ce) {"), end = src.indexOf("  createFields() {");

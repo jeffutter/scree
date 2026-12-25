@@ -477,9 +477,9 @@ fn detached_head_is_still_scoped() {
     assert_eq!(e.ok_at(&repo, &["add", "x"])["id"], "MA-1");
 }
 
-/// Git inherits the environment, so `GIT_DIR` decides the scope.
+/// belay-git drops `GIT_DIR`, so only the directory decides the scope.
 #[test]
-fn git_dir_env_applies() {
+fn git_dir_env_is_ignored() {
     let e = Env::new();
     let repo = e.repo("a", "my-app");
     let elsewhere = e.path().join("plain");
@@ -492,9 +492,7 @@ fn git_dir_env_applies() {
     );
     assert!(out.status.success(), "{}", Env::stderr(&out));
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
-    // GIT_DIR without GIT_WORK_TREE makes the cwd the work tree: the git dir
-    // is the common dir, so the scope is a Checkout at `elsewhere`.
-    assert_eq!(v["project"]["root"], elsewhere.to_str().unwrap());
+    assert_eq!(v["id"], "LOCAL-1");
 }
 
 /// With git missing the scope is unknown: unavailable error, nothing written.

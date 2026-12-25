@@ -206,11 +206,11 @@ function editArgs(ticket, fields = {}) {
 // reads "-" as stdin, which the mod never feeds.
 function commentEditArgs(ticket, comment, body) {
   if (String(body ?? "") === String(comment?.body ?? "")) return null;
-  return build([...WRITE_FLAGS, "comment", "edit", String(ticket?.id), String(comment?.id), String(body)]);
+  return build([...WRITE_FLAGS, "comment", "edit", String(ticket?.id), String(comment?.id), "--", String(body)]);
 }
 // A new comment on `ticket`. The same commentErrors check comes first.
 function commentAddArgs(ticket, body) {
-  return build([...WRITE_FLAGS, "comment", "add", String(ticket?.id), String(body)]);
+  return build([...WRITE_FLAGS, "comment", "add", String(ticket?.id), "--", String(body)]);
 }
 function commentErrors(body) {
   return ["", "-"].includes(String(body ?? "").trim()) ? [{ field: "comment", message: "comment must not be empty" }] : [];
@@ -229,13 +229,15 @@ const CREATE_STATUSES = ["draft", "ready"];
 // the argv: scope::for_write ignores --project inside any repo, so the caller picks the exec cwd.
 // `scope.parent` files it as a subtask (no UI uses it).
 function addArgs(form = {}, scope = {}) {
-  const argv = [...WRITE_FLAGS, "add", String(form.title ?? "")];
+  const argv = [...WRITE_FLAGS, "add"];
   argv.push(...textFlag("--description", form.description), ...textFlag("--plan", form.plan));
   const lines = Array.isArray(form.criteria) ? form.criteria.map(String).filter((l) => l !== "-") : criteriaLines(form.criteria);
   for (const c of lines) argv.push("--criterion", c);
   if (form.for !== undefined) argv.push("--for", String(form.for));
   if (form.status !== undefined) argv.push("--status", String(form.status));
   if (scope.parent !== undefined && scope.parent !== null) argv.push("--parent", String(scope.parent));
+  // `--` keeps a title that starts with a dash from parsing as a flag.
+  argv.push("--", String(form.title ?? ""));
   return build(argv);
 }
 
